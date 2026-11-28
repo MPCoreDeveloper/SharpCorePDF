@@ -207,8 +207,8 @@ against an empty feed.
 
 ### Changed
 
-- **The packages ship symbols, and the build is proven reproducible.** Every `dotnet pack` writes a
-  `.snupkg` beside the `.nupkg`, `publish.yml` pushes both, and a `reproducible` CI job packs the same
+- **The packages ship symbols, and the build is proven reproducible.** Every package that carries an assembly writes a
+  `.snupkg` beside its `.nupkg` (the entry point, a meta-package, ships only the `.nupkg`); `publish.yml` pushes both, and a `reproducible` CI job packs the same
   commit twice and compares every entry of every package. The assembly and file versions follow
   `<Version>` again (the 1.7.0 bump had left them at 1.6.0.0).
 
