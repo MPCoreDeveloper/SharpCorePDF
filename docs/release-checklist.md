@@ -646,7 +646,7 @@ second choice can be made on facts instead of on a memory of 14 November.
 
 `docs/validation.md` lists what the new checks found and what is fixed, and what is still open.
 
-## G1–G9 at `1.8.0` (cut, 2026-11-28)
+## G1–G9 at `1.8.0` (cut and published, 2026-11-28)
 
 The gates, asked of the tree `1.8.0` is cut from. `1.8.0` was prepared on 2026-11-14 and never tagged; the
 work that landed since (the security and robustness pass, the validation and robustness CI, and the
@@ -665,6 +665,8 @@ RunLength, CCITT and JPEG decoders) is now folded into the `[1.8.0] - 2026-11-28
 | G7 — the tag equals `<Version>` | **Not yet** | `<Version>` is `1.8.0`; `v1.8.0` is the tag the owner pushes on the commit whose analysis is the newest on `main` |
 | G8 — the packages reach the feed | **Not yet** | the tag push runs `publish.yml`; the five `PUT …/api/v2/package` answers are the evidence, and they do not exist until it runs |
 | G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release -t:Rebuild` → 0 warnings, 0 errors; `dotnet test` **1,416 passed, 0 failed** on each leg (`net10.0` and `net11.0`); a scoped Stryker run over `SignatureValidator` scored **100%** (103 killed, 0 survived, the remainder timeouts and equivalent compile errors) |
+
+**Published 2026-11-28.** Tag `v1.8.0` on `f153efe`; `publish.yml` run `46189877248` pushed all five `.nupkg` and four `.snupkg` (201 Created, "Your package was pushed"), and the five `v3-flatcontainer` indexes read `1.8.0` for every id. The first attempt, run `46188268748`, failed on the entry point's empty `.snupkg` (400, The package does not contain any symbol (.pdb) files) because `dotnet nuget push` sends the symbol package beside each `.nupkg`; the entry point now sets `IncludeSymbols` off so it packs none, and `publish.yml` and `verify-reproducible.ps1` expect four symbol packages beside five. The G6–G8 rows above record the state before that run.
 
 The manual is the `1.8.0` edition: `docs/SharpCorePDF-Manual-1.8.0.pdf`, 28 chapters, 129 pages, 243 bookmarks, built by
 `tools/SharpCorePDF.Manual` from the same sources. Chapter 27 is the new read-side reference for the image
