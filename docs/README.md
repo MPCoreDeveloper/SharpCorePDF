@@ -9,7 +9,7 @@ long-form reference for the API.
 The [cloud-cost page](cloud-savings.md) states what the measured allocation and CPU time mean for a cloud
 bill, with the tariff left as a value to replace.
 
-- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.8.0.pdf)** — 125 pages, A4, with a
+- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.8.0.pdf)** — 129 pages, A4, with a
   linked contents page and PDF bookmarks.
 - **Read the chapters as Markdown** in [`manual/src`](manual/src). Each file is one chapter, and the
   file-name order is the chapter order. This edition describes `1.8.0`. Chapters 16 to 19 were written
@@ -21,7 +21,7 @@ bill, with the tariff left as a value to replace.
   [`1.2.0`](SharpCorePDF-Manual-1.2.0.pdf) and [`1.1.0`](SharpCorePDF-Manual-1.1.0.pdf) editions stay
   beside this one as the record of what those releases shipped, and the chapter numbers are kept so that a
   cross-reference survives both. The PDF and the Markdown are in step: this edition includes the
-  diagnostics report in Chapter 8, the stationery section in Chapter 14 and Chapter 26 (fonts), and it is
+  diagnostics report in Chapter 8, the stationery section in Chapter 14, Chapter 26 (fonts) and Chapter 27 (the image decoders and the bounds for untrusted input), and it is
   rebuilt before a release with
   (`dotnet run --project .\tools\SharpCorePDF.Manual`).
 
@@ -54,12 +54,13 @@ bill, with the tariff left as a value to replace.
 | [24. Archival PDF (PDF/A)](manual/src/24-pdf-a.md) | The profiles, what is removed versus refused, archival edits, output intents, and the veraPDF evidence. |
 | [25. How This Manual Is Built](manual/src/25-how-this-manual-is-built.md) | The four build stages, the Markdown subset, the browser as a layout engine, the two passes that measure the contents, and the footer, bookmarks and metadata written with SharpCorePDF. |
 | [26. Fonts](manual/src/26-fonts.md) | Which fonts a document uses, whether each program travels with it, which pages select it, what a subset and a missing `/ToUnicode` mean, and what the read does not open. |
+| [27. Reading Images and Untrusted Input](manual/src/27-reading-images-and-untrusted-input.md) | The filters that turn a payload into pixels (RunLength, CCITT and JPEG beside Flate and LZW), the pixel formats they yield, the pass-through filters, and the bounds and hardening that make an untrusted file safe. |
 
 The first four chapters are the shortest path to a working merge. Chapters 5 to 10 cover one part of the
 API each, chapters 11 to 14 are for design context, authoring, ready-to-adapt recipes and editing, chapters
 15 to 19 continue the authoring surface — drawing, text layout, images, annotations and forms — chapters 20
 to 22 cover the reading surface, chapters 23 and 24 cover signatures and archival output, chapter 25
-describes how the manual itself is built, and chapter 26 reads the fonts a document depends on.
+describes how the manual itself is built, chapter 26 reads the fonts a document depends on, and chapter 27 turns image payloads into pixels under the bounds that keep a hostile file from reading as an instruction to allocate.
 `Chapter 3` is the place to start if you only want to see a document merged.
 
 ### Building the PDF
