@@ -42,8 +42,7 @@ its four export formats, the layout analysis that decides what a block is and wh
 and the object graph and content operators that describe the file itself. Chapters 23 and 24 cover the
 trust surface: digital signatures and archival (PDF/A) output. Chapter 25 turns the lens on this book: the
 converter that reads these chapters, the browser that lays the pages out, and the finishing pass this
-library writes. Chapter 26 is the font inspector: the fonts a document uses and whether each program
-travels with it.
+library writes. Chapter 26 is the font inspector: the fonts a document uses and whether each program travels with it. Chapter 27 is the image decoders of the read side: the filters that turn a payload into pixels, and the bounds and hardening that keep an untrusted file from reading as an instruction to allocate.
 
 **This edition describes `1.8.0`, and every chapter describes what the package ships.** Since `1.4.0` the
 changes a caller can see in the API are additive: a page can paint in a colour space the caller names
@@ -51,8 +50,7 @@ changes a caller can see in the API are additive: a page can paint in a colour s
 (Chapter 21), and a session keeps one parse open across several questions about the same document
 (Chapter 20). `1.6.0` added the level-U PDF/A profiles, a caller-supplied output intent and the font
 inspector (Chapter 26); `1.7.0` added the stationery plan — a background template per page range, with a
-default — and the overlay and underlay layers it builds on (Chapter 14); `1.8.0` adds the one-call
-diagnostics report (Chapter 8) and PDF/A-4 (Chapter 24). Chapters 16 to 19 were written
+default — and the overlay and underlay layers it builds on (Chapter 14); `1.8.0` adds the one-call diagnostics report (Chapter 8), PDF/A-4 (Chapter 24), the image decoders that turn RunLength, CCITT and JPEG payloads into pixels, and the bounds and hardening that make reading an untrusted file safe (Chapter 27). Chapters 16 to 19 were written
 while `1.1.0` was the package on the feed, and each of their heads used to say which part of its surface
 `1.1.0` already carried; they now describe the surface as it stands. The numbers are kept rather than
 reassigned so that a cross-reference in one edition keeps pointing at the same chapter in the next.

@@ -2765,3 +2765,5 @@ SharpCorePDF.Domain.ReadModels.PdfDiagnosticsReport.Warnings.init -> void
 static SharpCorePDF.Domain.ReadModels.PdfDiagnosticsReport.operator !=(SharpCorePDF.Domain.ReadModels.PdfDiagnosticsReport? left, SharpCorePDF.Domain.ReadModels.PdfDiagnosticsReport? right) -> bool
 static SharpCorePDF.Domain.ReadModels.PdfDiagnosticsReport.operator ==(SharpCorePDF.Domain.ReadModels.PdfDiagnosticsReport? left, SharpCorePDF.Domain.ReadModels.PdfDiagnosticsReport? right) -> bool
 SharpCorePDF.Domain.ValueObjects.PdfAProfile.PdfA4 = 6 -> SharpCorePDF.Domain.ValueObjects.PdfAProfile
+SharpCorePDF.Domain.ValueObjects.PdfWarningKind.PdfAFeatureRepaired = 68 -> SharpCorePDF.Domain.ValueObjects.PdfWarningKind
+SharpCorePDF.Domain.ValueObjects.PdfWarningKind.FormPaintLimitExceeded = 69 -> SharpCorePDF.Domain.ValueObjects.PdfWarningKind

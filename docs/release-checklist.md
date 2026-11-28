@@ -646,6 +646,33 @@ second choice can be made on facts instead of on a memory of 14 November.
 
 `docs/validation.md` lists what the new checks found and what is fixed, and what is still open.
 
+## G1–G9 at `1.8.0` (cut, 2026-11-28)
+
+The gates, asked of the tree `1.8.0` is cut from. `1.8.0` was prepared on 2026-11-14 and never tagged; the
+work that landed since (the security and robustness pass, the validation and robustness CI, and the
+RunLength, CCITT and JPEG decoders) is now folded into the `[1.8.0] - 2026-11-28` changelog entry, and
+`<Version>`, `AssemblyVersion` and `FileVersion` are `1.8.0` / `1.8.0.0` in `src/Directory.Build.props`.
+
+| Gate | State at `1.8.0` (2026-11-28) | Evidence |
+| --- | --- | --- |
+| G0 — the id | **Closed** | the five ids are unchanged since `1.0.0`; `1.8.0` adds a version to ids the project already owns |
+| G1 — the surface has stopped moving | **Yes, for the 1.8 surface** | the diagnostics and PDF/A-4 additions moved to `PublicAPI.Shipped.txt` when `1.8.0` was prepared; the security and image work added four more public members (`PdfEngineOptions.MaxDecodedStreamBytes`, `.MaxFormPaintsPerPage`, `PdfWarningKind.PdfAFeatureRepaired`, `.FormPaintLimitExceeded`), now in `Shipped` too, so every `PublicAPI.Unshipped.txt` is back to `#nullable enable`; `RS0016`/`RS0017` are build errors and the `Release` build after the move is 0 warnings, 0 errors |
+| G2 — the shipped leg | **Unchanged: both legs ship** | `dotnet pack` produces five `1.8.0` packages; every layer carries `lib/net10.0` and `lib/net11.0` |
+| G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.8.0] - 2026-11-28`, written over the whole tree with the `[Unreleased]` work folded in, and `PackageReleaseNotes` carries the summary onto all five package pages |
+| G4 — symbols and reproducible binaries | **Yes, since 2026-11-14** | every `dotnet pack` writes a `.snupkg`, `publish.yml` pushes both, and the `reproducible` CI job packs the same commit twice and compares every entry; code signing is still not done |
+| G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the policy and the secret live on nuget.org and in the repository settings; `1.8.0` needs no new subject |
+| G6 — a dry run on the commit to be tagged | **Not run yet** | the owner's step, after `ci.yml` and `compliance.yml` finish on the commit to be tagged |
+| G7 — the tag equals `<Version>` | **Not yet** | `<Version>` is `1.8.0`; `v1.8.0` is the tag the owner pushes on the commit whose analysis is the newest on `main` |
+| G8 — the packages reach the feed | **Not yet** | the tag push runs `publish.yml`; the five `PUT …/api/v2/package` answers are the evidence, and they do not exist until it runs |
+| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release -t:Rebuild` → 0 warnings, 0 errors; `dotnet test` **1,416 passed, 0 failed** on each leg (`net10.0` and `net11.0`); a scoped Stryker run over `SignatureValidator` scored **100%** (103 killed, 0 survived, the remainder timeouts and equivalent compile errors) |
+
+The manual is the `1.8.0` edition: `docs/SharpCorePDF-Manual-1.8.0.pdf`, 28 chapters, 129 pages, 243 bookmarks, built by
+`tools/SharpCorePDF.Manual` from the same sources. Chapter 27 is the new read-side reference for the image
+decoders and the bounds that make an untrusted file safe.
+
+What the security and robustness pass changed in the read path is in `docs/validation.md`, and the parity
+scorecard's row 14 now reads that `RunLengthDecode`, `CCITTFaxDecode` and `DCTDecode` yield pixels while
+`JPXDecode` and `JBIG2Decode` remain pass-through.
 ## `1.6.0` (2026-11-14, tagged and published)
 
 This version is about archival evidence rather than new pages: the PDF/A output is checked by a pinned
