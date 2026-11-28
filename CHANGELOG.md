@@ -18,7 +18,7 @@ feed ever served.
 contents of the layers, and the entry below is written against the published `preview.1` rather than
 against an empty feed.
 
-## [Unreleased]
+## [1.8.0] - 2026-11-28
 
 ### Added
 
@@ -191,9 +191,7 @@ against an empty feed.
   are recorded in [`ADR-005`](docs/adr/0005-image-filter-decoders.md), because getting either backwards
   still decodes every scan and leaves a handful of coefficients a step or two out.
 
-## [1.8.0] - 2026-11-14
-
-### Added
+### Added (release prep, 2026-11-14)
 
 - **One call reports the whole picture.** `IPdfDiagnoser.DiagnoseAsync` returns a `PdfDiagnosticsReport` —
   the document, its fonts, its signatures, an optional PDF/A pre-flight and the merged, de-duplicated
