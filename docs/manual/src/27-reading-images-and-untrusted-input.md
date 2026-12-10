@@ -1,8 +1,10 @@
 # 27. Reading Images and Untrusted Input
 
-> **Availability.** This chapter documents what `1.8.0` adds to the read side: the image filters the
-> reader now decodes, how a colour space turns samples into a `PixelFormat`, and the bounds and hardening
-> that keep a file the library did not write from reading as an instruction to allocate.
+> **Availability.** This chapter documents what `1.8.0` added to the read side and what `1.9.0` adds to it:
+> the image filters the reader decodes, how a colour space turns samples into a `PixelFormat`, the bounds and
+> hardening that keep a file the library did not write from reading as an instruction to allocate, and — new
+> in `1.9.0` — the JPEG 2000 framing that turns a `JPXDecode` payload from an unknown filter into a described
+> image.
 
 Chapter 8 introduced `IPdfContentReader.ReadImagesAsync` and the `DecodedPixels` a read may carry; this
 chapter is the reference for what those pixels are. Chapter 17 is the other half of the picture: the
@@ -28,12 +30,33 @@ Which filters reach pixels:
 | `RunLengthDecode` | PackBits runs, stopping at the end-of-data byte or the end of the stream | as the samples state |
 | `CCITTFaxDecode` | Group 3 (one- and two-dimensional) and Group 4 bilevel fax; `K`, `Columns`, `Rows`, `BlackIs1`, `EncodedByteAlign` and `EndOfLine` are honoured | `Gray8` |
 | `DCTDecode` | baseline and extended sequential, and progressive JPEG; a subsampled component is upsampled with libjpeg's 3:1 fancy filter | `Gray8`, `Rgb24` (YCbCr converted), `Cmyk32` (Adobe YCCK) |
-| `JPXDecode`, `JBIG2Decode` | nothing; the payload is passed through | none |
+| `JPXDecode`, `JPX` | the JP2 container and the codestream main header — geometry, components, precision, wavelet, component transform — and not the samples | none (see below) |
+| `JBIG2Decode` | nothing; the payload is passed through | none |
 
 An image behind a filter the reader does not decode is not an error. `Data` still carries the stored
 bytes, `IsDecodable` is false, and the result carries an `ImageFilterUnsupported` warning. A filter name
 the library has never seen gets the same answer, which keeps an unsupported filter distinct from damaged
 bytes rather than folding the two together.
+
+### What `JPXDecode` answers today
+
+A JPEG 2000 payload is framed before any sample is decoded. The reader walks the JP2 boxes (`jP  `, `ftyp`,
+`jp2h`/`ihdr`, `jp2c`), or for a bare codestream reads the main header up to `SOT`, which gives the image and
+tile sizes, the component count with each component's precision and subsampling, the progression order, the
+layer count and the decomposition levels, whether the wavelet is the reversible 5/3 or the irreversible 9/7,
+and whether a component transform is stated.
+
+That changes exactly one answer a caller sees. A codestream that identifies itself as JPEG 2000 and is
+well-formed still comes back with `IsDecodable` false and an `ImageFilterUnsupported` warning, because the
+samples are the next slice; a codestream that identifies itself and is broken is reported with
+`ImageDataUnreadable` — damage rather than an unsupported feature, which is the distinction a caller needs
+when deciding whether to ask for the file again. A payload that is not recognisably JPEG 2000 keeps the older,
+safer answer.
+
+Decoding the samples — the tier-1 and tier-2 passes, the inverse wavelets and the reversible or irreversible
+colour transform — is not claimed by this edition.
+[`docs/adr/0005-image-filter-decoders.md`](../../adr/0005-image-filter-decoders.md) records the acceptance
+criteria it will be judged by, and `docs/parity.md` row 14 states where the row stands.
 
 ## Colour spaces, and when a sample becomes a colour
 

@@ -13,10 +13,10 @@ symbols story" — so the gate reads without it, and nothing here depends on a d
 
 ## Where the repository stands, 2026-10-17
 
-The table below is the `1.0.0` baseline, kept as it was written. `1.7.0` is the last version on nuget.org.
-`1.8.0` is prepared and not tagged, and the tree has moved on since: the section
-[`Since 1.8.0 was prepared`](#since-180-was-prepared-2026-11-16) says what a tag on it would now carry, which
-is not what the `1.8.0` section below describes.
+The table below is the `1.0.0` baseline, kept as it was written. `1.8.0` is the last version on nuget.org,
+published on 2026-11-28. `1.9.0` is prepared and tagged locally; its gates are in the
+[`G1–G9 at 1.9.0`](#g1g9-at-190-prepared-2026-12-10) section below, and the sections between record how
+`1.8.0` reached the feed rather than what the tree holds now.
 
 | Fact | State |
 | --- | --- |
@@ -696,11 +696,17 @@ framework on .NET 11 and does not on .NET 10.
 | G6 — a dry run on the commit to be tagged | **Not run** | the owner's step, after `ci.yml` and `compliance.yml` finish on the commit the tag points at |
 | G7 — the tag equals `<Version>` | **Yes, locally** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.9.0` / `1.9.0.0`, and `v1.9.0` is tagged on the release commit; pushing it is the owner's step |
 | G8 — the packages reach the feed | **Not yet** | the tag push runs `publish.yml`; the five `PUT …/api/v2/package` answers are the evidence, and they do not exist until it runs |
-| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release` → 0 warnings, 0 errors; `dotnet test` **1,494 passed, 0 failed** on each leg; a scoped Stryker run over `Pdf/JpxCodestream.cs` scored **100.00%** (120 killed, 0 survived, 93 timeouts — `docs/mutation-testing.md`); the Windows AOT publish is 0 warnings and `expect-aot` prints `aot=True pages=2 chars=26 bytes=1348`, `AOT smoke: ok`, exit 0 |
+| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release --no-incremental` → 0 warnings, 0 errors; `dotnet test` **1,494 passed, 0 failed, 0 skipped** on each leg, run twice per leg and a fifth time under `dotnet-coverage collect` in the shape `ci.yml` uses; a scoped Stryker run over `Pdf/JpxCodestream.cs` scored **100.00%** (120 killed, 0 survived, 93 timeouts — `docs/mutation-testing.md`); `docs/tools/verify-reproducible.ps1` reports `5 package(s), 4 symbol package(s), every entry identical`; the Windows AOT publish is 0 warnings and `expect-aot` prints `aot=True pages=2 chars=26 bytes=1348`, `AOT smoke: ok`, exit 0; the examples app runs all 22 examples and exits 0 |
 
-The manual is the `1.9.0` edition: `docs/SharpCorePDF-Manual-1.9.0.pdf`, 28 chapters, 129 pages, 243
+The manual is the `1.9.0` edition: `docs/SharpCorePDF-Manual-1.9.0.pdf`, 28 chapters, 130 pages, 244
 bookmarks, built by `tools/SharpCorePDF.Manual` from the same sources (`check: ok`). Chapter 8's filter table
-now says `JPXDecode` is recognised and framed.
+now says `JPXDecode` is recognised and framed, and chapter 27 gained the subsection that describes what
+`JPXDecode` answers today.
+
+Every document that names the current release moved with it: the README's badge note, capability sentence and
+manual link, `docs/README.md`'s edition and page count, `docs/cloud-savings.md`'s feed line, the manual's
+preface and the availability note of chapter 27. The sections above that name `1.8.0` are the record of that
+release and were left as they were written.
 
 What is deliberately not in this version, and is tracked rather than implied:
 
