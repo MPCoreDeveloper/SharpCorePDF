@@ -13,8 +13,10 @@ symbols story" — so the gate reads without it, and nothing here depends on a d
 
 ## Where the repository stands, 2026-10-17
 
-The table below is the `1.0.0` baseline, kept as it was written. The current state is the most recent
-`G1–G9 at` section further down — `1.7.0` today, and `1.8.0` when it is cut.
+The table below is the `1.0.0` baseline, kept as it was written. `1.7.0` is the last version on nuget.org.
+`1.8.0` is prepared and not tagged, and the tree has moved on since: the section
+[`Since 1.8.0 was prepared`](#since-180-was-prepared-2026-11-16) says what a tag on it would now carry, which
+is not what the `1.8.0` section below describes.
 
 | Fact | State |
 | --- | --- |
@@ -626,6 +628,53 @@ What is deliberately not in this version, and is tracked rather than implied:
 - **The image filters the reader passes through** — `DCTDecode`, `JPXDecode`, `JBIG2Decode`,
   `CCITTFaxDecode` and `RunLengthDecode` — remain `ImageFilterUnsupported`, the limit parity row 14 states.
 
+## Since `1.8.0` was prepared (2026-11-16)
+
+`1.8.0` is still not tagged — `v1.7.0` is the newest tag on `origin`, and the feed ends at `1.7.0` — and `main`
+has gained changes the `1.8.0` section above does not describe. Tagging the tree as it stands would publish
+them under that number, so the owner has two choices: cut `1.8.0` at the commit the section above names, or
+amend that section and the `1.8.0` changelog entry to say what the tree holds now. This record exists so the
+second choice can be made on facts instead of on a memory of 14 November.
+
+| Gate | What changed | Consequence for the tag |
+| --- | --- | --- |
+| G1 — the surface | `PublicAPI.Unshipped.txt` lists four members: `PdfEngineOptions.MaxDecodedStreamBytes` and `.MaxFormPaintsPerPage` (Infrastructure) and `PdfWarningKind.PdfAFeatureRepaired` and `.FormPaintLimitExceeded` (Domain); the Application, DependencyInjection and entry-point files are empty | the `1.8.0` section says `Unshipped` is back to `#nullable enable`, which is no longer true, and new members are a minor-version change under the repository's SemVer rule: the next version is `1.9.0`, not a `1.8.x` patch, unless `1.8.0` is cut at the earlier commit. Two of the four are enum members, so a caller that switches over `PdfWarningKind` without a default sees two kinds it has not met |
+| G3 — notes | `CHANGELOG.md` `[Unreleased]` holds the validation checks, the security and robustness fixes, and the four image-filter decoders (run-length, CCITT, baseline and progressive JPEG) | the `1.8.0` bullet that says those filters "remain `ImageFilterUnsupported`" is wrong for any commit after the decoders landed; move `[Unreleased]` under the version heading when it is cut, with the date |
+| G9 — the gate | the suite is **1,416 tests on each leg** (`net10.0` and `net11.0`), up from 1,229 | the figure in the `1.8.0` table is a record of that day, not a current claim |
+| CI | `validation.yml` and `robustness.yml` are new beside `ci.yml` and `compliance.yml`; `compliance.yml` cross-validates PDF/A-4 as well | a release commit should have all four green; `robustness.yml` runs weekly and on dispatch, not on a push, so its newest run is the evidence, not the run for the commit |
+| Constitution | amendment `2.0.1` (a statement of fact about Python tools in CI) is proposed and not ratified | it needs the maintainer's approval in the pull request that carries it; nothing a release depends on |
+
+`docs/validation.md` lists what the new checks found and what is fixed, and what is still open.
+
+## G1–G9 at `1.8.0` (cut and published, 2026-11-28)
+
+The gates, asked of the tree `1.8.0` is cut from. `1.8.0` was prepared on 2026-11-14 and never tagged; the
+work that landed since (the security and robustness pass, the validation and robustness CI, and the
+RunLength, CCITT and JPEG decoders) is now folded into the `[1.8.0] - 2026-11-28` changelog entry, and
+`<Version>`, `AssemblyVersion` and `FileVersion` are `1.8.0` / `1.8.0.0` in `src/Directory.Build.props`.
+
+| Gate | State at `1.8.0` (2026-11-28) | Evidence |
+| --- | --- | --- |
+| G0 — the id | **Closed** | the five ids are unchanged since `1.0.0`; `1.8.0` adds a version to ids the project already owns |
+| G1 — the surface has stopped moving | **Yes, for the 1.8 surface** | the diagnostics and PDF/A-4 additions moved to `PublicAPI.Shipped.txt` when `1.8.0` was prepared; the security and image work added four more public members (`PdfEngineOptions.MaxDecodedStreamBytes`, `.MaxFormPaintsPerPage`, `PdfWarningKind.PdfAFeatureRepaired`, `.FormPaintLimitExceeded`), now in `Shipped` too, so every `PublicAPI.Unshipped.txt` is back to `#nullable enable`; `RS0016`/`RS0017` are build errors and the `Release` build after the move is 0 warnings, 0 errors |
+| G2 — the shipped leg | **Unchanged: both legs ship** | `dotnet pack` produces five `1.8.0` packages; every layer carries `lib/net10.0` and `lib/net11.0` |
+| G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.8.0] - 2026-11-28`, written over the whole tree with the `[Unreleased]` work folded in, and `PackageReleaseNotes` carries the summary onto all five package pages |
+| G4 — symbols and reproducible binaries | **Yes, since 2026-11-14** | every package that carries an assembly writes a `.snupkg` (the entry point, a meta-package, ships none), `publish.yml` pushes both, and the `reproducible` CI job packs the same commit twice and compares every entry; code signing is still not done |
+| G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the policy and the secret live on nuget.org and in the repository settings; `1.8.0` needs no new subject |
+| G6 — a dry run on the commit to be tagged | **Not run yet** | the owner's step, after `ci.yml` and `compliance.yml` finish on the commit to be tagged |
+| G7 — the tag equals `<Version>` | **Not yet** | `<Version>` is `1.8.0`; `v1.8.0` is the tag the owner pushes on the commit whose analysis is the newest on `main` |
+| G8 — the packages reach the feed | **Not yet** | the tag push runs `publish.yml`; the five `PUT …/api/v2/package` answers are the evidence, and they do not exist until it runs |
+| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release -t:Rebuild` → 0 warnings, 0 errors; `dotnet test` **1,416 passed, 0 failed** on each leg (`net10.0` and `net11.0`); a scoped Stryker run over `SignatureValidator` scored **100%** (103 killed, 0 survived, the remainder timeouts and equivalent compile errors) |
+
+**Published 2026-11-28.** Tag `v1.8.0` on `f153efe`; `publish.yml` run `46189877248` pushed all five `.nupkg` and four `.snupkg` (201 Created, "Your package was pushed"), and the five `v3-flatcontainer` indexes read `1.8.0` for every id. The first attempt, run `46188268748`, failed on the entry point's empty `.snupkg` (400, The package does not contain any symbol (.pdb) files) because `dotnet nuget push` sends the symbol package beside each `.nupkg`; the entry point now sets `IncludeSymbols` off so it packs none, and `publish.yml` and `verify-reproducible.ps1` expect four symbol packages beside five. The G6–G8 rows above record the state before that run.
+
+The manual is the `1.8.0` edition: `docs/SharpCorePDF-Manual-1.8.0.pdf`, 28 chapters, 129 pages, 243 bookmarks, built by
+`tools/SharpCorePDF.Manual` from the same sources. Chapter 27 is the new read-side reference for the image
+decoders and the bounds that make an untrusted file safe.
+
+What the security and robustness pass changed in the read path is in `docs/validation.md`, and the parity
+scorecard's row 14 now reads that `RunLengthDecode`, `CCITTFaxDecode` and `DCTDecode` yield pixels while
+`JPXDecode` and `JBIG2Decode` remain pass-through.
 ## `1.6.0` (2026-11-14, tagged and published)
 
 This version is about archival evidence rather than new pages: the PDF/A output is checked by a pinned

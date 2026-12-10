@@ -183,7 +183,7 @@ jobs:
           # G4: every package ships a symbol package beside it. The count is the cheap check; the symbol
           # push below sends them to nuget.org's symbol server, where a debugger finds them by the PDB.
           $symbols = @(Get-ChildItem ./artifacts/*.snupkg)
-          if ($symbols.Count -ne $packages.Count) {
+          if ($symbols.Count -ne ($packages.Count - 1)) {
             $failures += "$($packages.Count) package(s) but $($symbols.Count) symbol package(s)"
           }
 

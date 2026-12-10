@@ -253,3 +253,7 @@ SharpCorePDF.Infrastructure.Reading.PdfFontInspector
 SharpCorePDF.Infrastructure.Reading.PdfFontInspector.Options.get -> SharpCorePDF.Infrastructure.PdfEngineOptions!
 SharpCorePDF.Infrastructure.Reading.PdfFontInspector.PdfFontInspector(SharpCorePDF.Infrastructure.PdfEngineOptions? options = null) -> void
 SharpCorePDF.Infrastructure.Reading.PdfFontInspector.ReadFontsAsync(string! sourceName, System.IO.Stream! content, string? password = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<SharpCorePDF.Domain.ReadModels.PdfReadResult<SharpCorePDF.Domain.ReadModels.PdfFontInfo!>!>!
+SharpCorePDF.Infrastructure.PdfEngineOptions.MaxDecodedStreamBytes.get -> long
+SharpCorePDF.Infrastructure.PdfEngineOptions.MaxDecodedStreamBytes.init -> void
+SharpCorePDF.Infrastructure.PdfEngineOptions.MaxFormPaintsPerPage.get -> int
+SharpCorePDF.Infrastructure.PdfEngineOptions.MaxFormPaintsPerPage.init -> void

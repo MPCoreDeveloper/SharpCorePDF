@@ -29,6 +29,13 @@
     <IsPackable>true</IsPackable>
 
     <!--
+      The entry point carries no assemblies, so it has no PDB: nuget.org's symbol server refuses an
+      empty .snupkg with 400 (The package does not contain any symbol (.pdb) files). IncludeSymbols
+      is off so dotnet pack writes only the .nupkg; publish.yml pushes the four layer symbol packages.
+    -->
+    <IncludeSymbols>false</IncludeSymbols>
+
+    <!--
       NU5128: the nuspec declares a dependency group per target framework and the package has no
       lib/ or ref/ folder to match them against. That mismatch is the point of a meta package, not
       a defect, so it is silenced here rather than worked around by shipping an empty assembly.

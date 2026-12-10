@@ -9,7 +9,7 @@ long-form reference for the API.
 The [cloud-cost page](cloud-savings.md) states what the measured allocation and CPU time mean for a cloud
 bill, with the tariff left as a value to replace.
 
-- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.8.0.pdf)** — 125 pages, A4, with a
+- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.8.0.pdf)** — 129 pages, A4, with a
   linked contents page and PDF bookmarks.
 - **Read the chapters as Markdown** in [`manual/src`](manual/src). Each file is one chapter, and the
   file-name order is the chapter order. This edition describes `1.8.0`. Chapters 16 to 19 were written
@@ -21,7 +21,7 @@ bill, with the tariff left as a value to replace.
   [`1.2.0`](SharpCorePDF-Manual-1.2.0.pdf) and [`1.1.0`](SharpCorePDF-Manual-1.1.0.pdf) editions stay
   beside this one as the record of what those releases shipped, and the chapter numbers are kept so that a
   cross-reference survives both. The PDF and the Markdown are in step: this edition includes the
-  diagnostics report in Chapter 8, the stationery section in Chapter 14 and Chapter 26 (fonts), and it is
+  diagnostics report in Chapter 8, the stationery section in Chapter 14, Chapter 26 (fonts) and Chapter 27 (the image decoders and the bounds for untrusted input), and it is
   rebuilt before a release with
   (`dotnet run --project .\tools\SharpCorePDF.Manual`).
 
@@ -54,12 +54,13 @@ bill, with the tariff left as a value to replace.
 | [24. Archival PDF (PDF/A)](manual/src/24-pdf-a.md) | The profiles, what is removed versus refused, archival edits, output intents, and the veraPDF evidence. |
 | [25. How This Manual Is Built](manual/src/25-how-this-manual-is-built.md) | The four build stages, the Markdown subset, the browser as a layout engine, the two passes that measure the contents, and the footer, bookmarks and metadata written with SharpCorePDF. |
 | [26. Fonts](manual/src/26-fonts.md) | Which fonts a document uses, whether each program travels with it, which pages select it, what a subset and a missing `/ToUnicode` mean, and what the read does not open. |
+| [27. Reading Images and Untrusted Input](manual/src/27-reading-images-and-untrusted-input.md) | The filters that turn a payload into pixels (RunLength, CCITT and JPEG beside Flate and LZW), the pixel formats they yield, the pass-through filters, and the bounds and hardening that make an untrusted file safe. |
 
 The first four chapters are the shortest path to a working merge. Chapters 5 to 10 cover one part of the
 API each, chapters 11 to 14 are for design context, authoring, ready-to-adapt recipes and editing, chapters
 15 to 19 continue the authoring surface — drawing, text layout, images, annotations and forms — chapters 20
 to 22 cover the reading surface, chapters 23 and 24 cover signatures and archival output, chapter 25
-describes how the manual itself is built, and chapter 26 reads the fonts a document depends on.
+describes how the manual itself is built, chapter 26 reads the fonts a document depends on, and chapter 27 turns image payloads into pixels under the bounds that keep a hostile file from reading as an instruction to allocate.
 `Chapter 3` is the place to start if you only want to see a document merged.
 
 ### Building the PDF
@@ -98,6 +99,7 @@ page, running footer and bookmarks stay in step.
 | [`api/1.1-api-review.md`](api/1.1-api-review.md) | The Phase 0 API review: placement, immutability, naming, dependency and platform rules for the 1.1 surface. |
 | [`measurements.md`](measurements.md) | The recorded cost of a merge, of a content read and of writing a page — allocations, wall time, throughput, retained heap and output bytes — and the performance and memory budgets they are read against, plus §10 on what a 100 MB document costs. |
 | [`roadmap-gap-analysis.md`](roadmap-gap-analysis.md) | The roadmap feedback read against this tree: which of its nine items had already shipped, which were the same capability under another name, what was genuinely missing, and the command output behind every claim (build, both test legs, the AOT publish and its measured start-up, the external validators, the mutation readings). |
+| [`validation.md`](validation.md) | The twelve independent validation checks: which readers that share no code with this library read its output (and which corpora and fuzzers its input), how each check was shown to fail before it was trusted, how to run them locally, and the defects they found that are not fixed yet. |
 | [`mutation-testing.md`](mutation-testing.md) | What the suite would notice changing: the Stryker configuration, how to read a report, the statuses that count toward the score, and the six recorded runs — what each survivor says about the tests, what moved between two readings, and the one assertion that was withdrawn after `1.4.0` and what it cost. |
 | [`aot.md`](aot.md) | The Native AOT and trimming claim: what the packages declare, the one overload that is outside it, the smoke app that proves it on win-x64 and linux-x64, and what AOT changes. |
 | [`release-checklist.md`](release-checklist.md) | The gates a version has to clear before it reaches nuget.org: version, packages, tests, coverage, changelog, symbols and the dry run. |
@@ -111,6 +113,7 @@ page, running footer and bookmarks stay in step.
 | --- | --- |
 | [`tools/validate-pdf.py`](tools/validate-pdf.py) | Runs `qpdf --check`, decodes every stream, and prints the geometry, rotation and annotations of every page; `--password` does the same for an encrypted document. |
 | [`tools/make-fixtures.py`](tools/make-fixtures.py) | Regenerates the PDF fixtures the test suite uses; `--parity` regenerates the checked-in parity corpus through [`tools/make_parity_fixtures.py`](tools/make_parity_fixtures.py). |
+| [`tools/validate-text.py`](tools/validate-text.py), [`validate-encryption.py`](tools/validate-encryption.py), [`validate-encryption-pdfjs.mjs`](tools/validate-encryption-pdfjs.mjs), [`validate-fonts.py`](tools/validate-fonts.py), [`render-compare.py`](tools/render-compare.py), [`validate-incremental.py`](tools/validate-incremental.py), [`validate-arlington.py`](tools/validate-arlington.py), [`validate-preflight-corpus.py`](tools/validate-preflight-corpus.py), [`corpus-robustness.py`](tools/corpus-robustness.py) | The independent validation checks [`validation.md`](validation.md) describes; their pinned dependencies are in [`tools/validation-requirements.txt`](tools/validation-requirements.txt). |
 | [`tools/verify-reproducible.ps1`](tools/verify-reproducible.ps1) | Packs the solution twice with the CI build property and fails when any entry of any package differs, and checks that every package has a symbol package beside it; the `reproducible` CI job runs it and the release checklist's G4 cites it. |
 
 Both tools run through `uv`, as shown in the repository README:

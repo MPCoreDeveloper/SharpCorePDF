@@ -1,7 +1,7 @@
 #requires -Version 7
 <#
   Proves the packages are reproducible: packs the solution twice with the CI build property and compares
-  every entry of every package, then checks that each package has a symbol package beside it.
+  every entry of every package, then checks that each layer package beside the entry point has a symbol package.
 
   The comparison is entry-by-entry rather than a hash of the .nupkg file: the container records the time
   each entry was added, so two packs with identical contents can still differ as files. What a consumer
@@ -64,8 +64,8 @@ try {
     if ($packages.Count -eq 0) { throw 'the first pack produced no package' }
 
     $symbols = @(Get-ChildItem $first -Filter *.snupkg)
-    if ($symbols.Count -ne $packages.Count) {
-        throw "$($packages.Count) package(s) but $($symbols.Count) symbol package(s)"
+    if ($symbols.Count -ne ($packages.Count - 1)) {
+        throw "$($packages.Count) package(s) but $($symbols.Count) symbol package(s) (the entry point carries none)"
     }
 
     $problems = [System.Collections.Generic.List[string]]::new()
