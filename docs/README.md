@@ -9,19 +9,21 @@ long-form reference for the API.
 The [cloud-cost page](cloud-savings.md) states what the measured allocation and CPU time mean for a cloud
 bill, with the tariff left as a value to replace.
 
-- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.8.0.pdf)** — 129 pages, A4, with a
+- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.9.0.pdf)** — 129 pages, A4, with a
   linked contents page and PDF bookmarks.
 - **Read the chapters as Markdown** in [`manual/src`](manual/src). Each file is one chapter, and the
-  file-name order is the chapter order. This edition describes `1.8.0`. Chapters 16 to 19 were written
+  file-name order is the chapter order. This edition describes `1.9.0`. Chapters 16 to 19 were written
   while `1.1.0` was the package on the feed, and their heads used to say which part of their surface it
   already carried — the annotation writer and the form model shipped there, while the form writer, the
   text layouter and the JPEG, BMP and GIF readers are what `1.2.0` added. They now describe the surface as
-  it stands. The [`1.7.0`](SharpCorePDF-Manual-1.7.0.pdf), [`1.5.0`](SharpCorePDF-Manual-1.5.0.pdf),
+  it stands. The [`1.8.0`](SharpCorePDF-Manual-1.8.0.pdf), [`1.7.0`](SharpCorePDF-Manual-1.7.0.pdf),
+  [`1.5.0`](SharpCorePDF-Manual-1.5.0.pdf),
   [`1.4.0`](SharpCorePDF-Manual-1.4.0.pdf), [`1.3.0`](SharpCorePDF-Manual-1.3.0.pdf),
   [`1.2.0`](SharpCorePDF-Manual-1.2.0.pdf) and [`1.1.0`](SharpCorePDF-Manual-1.1.0.pdf) editions stay
   beside this one as the record of what those releases shipped, and the chapter numbers are kept so that a
   cross-reference survives both. The PDF and the Markdown are in step: this edition includes the
-  diagnostics report in Chapter 8, the stationery section in Chapter 14, Chapter 26 (fonts) and Chapter 27 (the image decoders and the bounds for untrusted input), and it is
+  diagnostics report in Chapter 8 — where `JPXDecode` is now recognised and framed rather than passed
+  through — the stationery section in Chapter 14, Chapter 26 (fonts) and Chapter 27 (the image decoders and the bounds for untrusted input), and it is
   rebuilt before a release with
   (`dotnet run --project .\tools\SharpCorePDF.Manual`).
 

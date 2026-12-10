@@ -675,6 +675,41 @@ decoders and the bounds that make an untrusted file safe.
 What the security and robustness pass changed in the read path is in `docs/validation.md`, and the parity
 scorecard's row 14 now reads that `RunLengthDecode`, `CCITTFaxDecode` and `DCTDecode` yield pixels while
 `JPXDecode` and `JBIG2Decode` remain pass-through.
+
+## G1–G9 at `1.9.0` (prepared, 2026-12-10)
+
+This version writes what the tree gathered since `1.8.0`: the first slice of `JPXDecode` — the JP2 container
+and the codestream main header, with a broken payload classified as damage rather than as an unknown filter —
+and a refresh of every external package in the repository. No public member is added, so the number moves on
+behaviour and on a consumer-visible dependency floor rather than on surface; the `[1.9.0]` changelog entry
+states the second part per leg, because `Microsoft.Extensions.*` sits in the `Microsoft.NETCore.App` shared
+framework on .NET 11 and does not on .NET 10.
+
+| Gate | State at `1.9.0` (in the working tree) | Evidence |
+| --- | --- | --- |
+| G0 — the id | **Closed** | the five ids are unchanged since `1.0.0`; `1.9.0` adds a version to ids the project already owns |
+| G1 — the surface has stopped moving | **Yes, and it did not move** | every `PublicAPI.Unshipped.txt` holds zero entries (`#nullable enable` only) — the JPX parser is internal and no shipped signature changed; `RS0016`/`RS0017` are build errors and the `Release` build is 0 warnings, 0 errors |
+| G2 — the shipped leg | **Unchanged: both legs ship** | `dotnet pack .\SharpCorePDF.slnx -c Release` writes five `1.9.0` `.nupkg` and four `.snupkg` (the entry point carries no assembly, so no symbol package); every layer carries `lib/net10.0` and `lib/net11.0` |
+| G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.9.0] - 2026-12-10` — the JPX framing, the package refresh and the `S2365` decision — and `PackageReleaseNotes` in `src/Directory.Build.props` carries the same summary onto all five package pages |
+| G4 — symbols and reproducible binaries | **Yes, mechanism unchanged since 2026-11-14** | five `.nupkg`, four `.snupkg`; the `reproducible` CI job packs the same commit twice and compares every entry; code signing is still not done |
+| G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the policy and the secret live on nuget.org and in the repository settings; `1.9.0` needs no new subject |
+| G6 — a dry run on the commit to be tagged | **Not run** | the owner's step, after `ci.yml` and `compliance.yml` finish on the commit the tag points at |
+| G7 — the tag equals `<Version>` | **Yes, locally** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.9.0` / `1.9.0.0`, and `v1.9.0` is tagged on the release commit; pushing it is the owner's step |
+| G8 — the packages reach the feed | **Not yet** | the tag push runs `publish.yml`; the five `PUT …/api/v2/package` answers are the evidence, and they do not exist until it runs |
+| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release` → 0 warnings, 0 errors; `dotnet test` **1,494 passed, 0 failed** on each leg; a scoped Stryker run over `Pdf/JpxCodestream.cs` scored **100.00%** (120 killed, 0 survived, 93 timeouts — `docs/mutation-testing.md`); the Windows AOT publish is 0 warnings and `expect-aot` prints `aot=True pages=2 chars=26 bytes=1348`, `AOT smoke: ok`, exit 0 |
+
+The manual is the `1.9.0` edition: `docs/SharpCorePDF-Manual-1.9.0.pdf`, 28 chapters, 129 pages, 243
+bookmarks, built by `tools/SharpCorePDF.Manual` from the same sources (`check: ok`). Chapter 8's filter table
+now says `JPXDecode` is recognised and framed.
+
+What is deliberately not in this version, and is tracked rather than implied:
+
+- **The JPX samples.** Tier-1, tier-2, the inverse 5/3 and 9/7 wavelets and the colour transform are
+  `specs/006-jpx-decode/tasks.md` T012–T019; a well-formed `JPXDecode` payload is still handed back
+  undecoded, which parity row 14 states.
+- **`JBIG2Decode`** remains a pass-through, the other half of the limit that row names.
+
+
 ## `1.6.0` (2026-11-14, tagged and published)
 
 This version is about archival evidence rather than new pages: the PDF/A output is checked by a pinned
