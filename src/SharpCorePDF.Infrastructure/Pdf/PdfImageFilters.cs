@@ -80,12 +80,24 @@ internal static class PdfImageFilters
                 // A DCT stream is a JPEG: nothing to do, and re-encoding it would only lose quality. Any
                 // other pass-through filter is one the library does not decode, and its raw bytes are
                 // still better than nothing.
-                return new PdfPayload(
-                    IsDecodablePassThrough(name) && index == filters.Count - 1,
-                    false,
-                    description,
-                    length,
-                    buffered ? Buffer(current, maxInlineBytes) : null);
+                var decodable = IsDecodablePassThrough(name) && index == filters.Count - 1;
+
+                // A JPXDecode payload is framed, not decoded: the main header is enough to tell a broken
+                // codestream from one this library simply has no sample decoder for yet. A broken one is
+                // damage, not an unsupported filter, which is the distinction the two warnings exist for.
+                // Only a payload that positively identifies itself as JPEG 2000 is judged this way; an
+                // unrecognisable blob stays an unsupported filter rather than being called damage.
+                if (name == "JPXDecode"
+                    && JpxCodestream.LooksLikeJpx(current.Span)
+                    && (!JpxCodestream.TryRead(current.Span, out var jpx)
+                        || jpx.Width <= 0
+                        || jpx.Height <= 0
+                        || jpx.Components <= 0))
+                {
+                    return new PdfPayload(false, true, description, length, buffered ? Buffer(current, maxInlineBytes) : null);
+                }
+
+                return new PdfPayload(decodable, false, description, length, buffered ? Buffer(current, maxInlineBytes) : null);
             }
 
             if (!TryDecodeOne(name, current, forFilter, stream.Dictionary, sourceName, maxInlineBytes, out var bytes, out var decodedLength))
@@ -842,6 +854,7 @@ internal static class PdfImageFilters
         "AHx" => "ASCIIHexDecode",
         "A85" => "ASCII85Decode",
         "DCT" => "DCTDecode",
+        "JPX" => "JPXDecode",
         "CCF" => "CCITTFaxDecode",
         "RL" => "RunLengthDecode",
         "LZW" => "LZWDecode",

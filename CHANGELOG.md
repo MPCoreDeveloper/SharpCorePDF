@@ -18,6 +18,50 @@ feed ever served.
 contents of the layers, and the entry below is written against the published `preview.1` rather than
 against an empty feed.
 
+## [Unreleased]
+
+## [1.9.0] - 2026-12-10
+
+### Added
+
+- **A JPEG 2000 payload is framed before it is decoded, so a broken one is damage rather than an unknown
+  filter.** The reader reads the JP2 box structure (`jP  ` signature, `ftyp`, `jp2h`/`ihdr`, `jp2c`) and a raw
+  codestream's main header (`SOC`, `SIZ`, `COD` up to `SOT`), which answers the image's width, height,
+  component count, sample precision, wavelet (5/3 reversible or 9/7 irreversible), component transform and
+  decomposition levels without decoding a sample. `JPXDecode` (and its `JPX` abbreviation) is therefore
+  recognised: a well-formed payload still returns its stored bytes with `IsDecodable` cleared, because the
+  samples are the next slice, but a codestream that identifies itself as JPEG 2000 and is broken is reported
+  with `ImageDataUnreadable` instead of `ImageFilterUnsupported`. A blob that is not recognisably JPEG 2000
+  keeps the old, safer answer. No public member is added and no existing contract changes; the parser is
+  internal, and its tests build marker bytes by hand. Decoding the samples — tier-1, tier-2 and the wavelet —
+  is [`ADR-005`](docs/adr/0005-image-filter-decoders.md)'s next slice and is not claimed here. The parser is
+  validated against five real JP2/J2K files OpenJPEG wrote through Pillow 13.0.0 — grayscale, RGB, lossy,
+  tiled and a bare codestream — whose reference pixels are committed beside them for the sample decoder that
+  follows.
+
+### Changed
+
+- **Every external package moves to its current release.** `Microsoft.Extensions.*` goes from 10.0.12 to
+  11.0.1 in the registration package, the examples, the test host and the validation harness;
+  `SonarAnalyzer.CSharp` from 10.35.0.4138 to 10.38.0.16364 in the build; the test stack to xUnit v3 4.0.4 on
+  Microsoft.Testing.Platform 2.5.3, Microsoft.NET.Test.Sdk 18.13.0 and coverlet.collector 10.1.1; and
+  `System.Security.Cryptography.Pkcs` to 10.0.16 in the comparison harness, which stays on the net10 servicing
+  line its comment asks for. The `Microsoft.Extensions.*` number is the one a consumer sees, so it is stated
+  here rather than left to a lock file, and it differs per leg: a `net10.0` caller resolves 11.0.1, which
+  ships `lib/net10.0` beside `lib/net11.0` and so keeps that caller on a `net10.0` assembly instead of the
+  `netstandard2.0` fallback, while a `net11.0` caller takes the same assemblies from the
+  `Microsoft.NETCore.App` shared framework — .NET 11 carries them in-box, .NET 10 does not — which is why the
+  packed `net11.0` dependency group states no `Microsoft.Extensions.*` at all. No public member changes; both
+  test legs pass (1,494 tests each), the Windows AOT publish still reports `aot=True pages=2 chars=26
+  bytes=1348` with `AOT smoke: ok`, `dotnet pack` writes five `.nupkg` and four `.snupkg` at `1.9.0`, and the
+  build stays at zero warnings.
+- **The analyzer bump raised one new rule, and the answer is recorded rather than coded.** `S2365` asks for
+  `PdfPageDetail.Links` to become a method so a property stops copying a collection. The copy *is* the answer
+  for a filtered view, caching it in a record would survive a `with` expression that replaced `Annotations`,
+  and the property has been public since 1.2.0 — so the decision is written in `src/.editorconfig` with the
+  reason and `// NOSONAR` on the line, the mechanism `CONTRIBUTING.md` names for exactly this case. The
+  scoped mutation reading this file took is in [`docs/mutation-testing.md`](docs/mutation-testing.md).
+
 ## [1.8.0] - 2026-11-28
 
 ### Added

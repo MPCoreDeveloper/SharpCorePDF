@@ -1,8 +1,8 @@
 # ADR-005: Decoding the image filters the reader passes through
 
 - **Status**: **Accepted** (2026-11-14) — `RunLengthDecode` (2026-11-14), `CCITTFaxDecode` (2026-11-15) and
-  `DCTDecode` (baseline 2026-11-15, progressive 2026-11-15) implemented; `JPXDecode` and `JBIG2Decode`
-  next, one release slice each
+  `DCTDecode` (baseline 2026-11-15, progressive 2026-11-15) implemented; `JPXDecode` framing read
+  (2026-11-28), its samples next; `JBIG2Decode` after it, one release slice each
 - **Date**: 2026-11-14
 - **Related**: [`docs/parity.md`](../parity.md) row 14,
   [`docs/manual/src/08-inspection.md`](../../manual/src/08-inspection.md),
@@ -152,6 +152,32 @@ negative) — the inverse of the magnitude-field convention an AC first scan use
 decodes every scan to the end and leaves a handful of coefficients one or two steps out, which is why the
 acceptance is a pixel comparison and not "it decoded".
 
+## Fixtures for the JPX slice (2026-11-28)
+
+The framing slice starts from real files rather than from a description. Five fixtures were written by
+OpenJPEG through **Pillow 13.0.0**, the encoder the JPEG and CCITT slices already used, and each carries the
+pixels Pillow decodes from it beside it (`*.expected.bin`):
+
+| Fixture | What it states |
+| --- | --- |
+| `jpx-gray-reversible.jp2` | 16 × 16, one component, 8-bit, 5/3 reversible |
+| `jpx-rgb-reversible.jp2` | 16 × 16, three components, 8-bit, 5/3 reversible |
+| `jpx-rgb-lossy.jp2` | 16 × 16, three components, 8-bit, 9/7 irreversible |
+| `jpx-gray-raw.j2k` | the grayscale image as a bare J2K codestream (no JP2 container) |
+| `jpx-rgb-tiled.jp2` | 16 × 16 image in 8 × 8 tiles, three components, 8-bit |
+
+They live under `tests/SharpCorePDF.Tests/Assets/jpx` — not `Assets/parity`, which `ParityCorpusTests` treats
+as a manifest entry — and `SharpCorePDF.Tests.csproj` copies them to the test output. `PdfJpxFilterTests`
+reads each one and asserts the geometry, component count, precision and wavelet the main header states, so
+the parser is validated against an independent encoder and not only against marker bytes it built itself. The
+reference pixels are the evidence the sample decoder (the next slice) will be held to; `opj_decompress` is
+not installed on this workstation, so Pillow's OpenJPEG decode stands in for it, exactly as its encoder stood
+in for `opj_compress`.
+
+The generator is [`docs/tools/make_jpx_fixtures.py`](../tools/make_jpx_fixtures.py) (Pillow 13.0.0): it writes
+each codestream with `Image.save(format="JPEG2000", ...)` and each reference pixel file with
+`Image.open(...).tobytes()`. Running it again on the same Pillow version reproduces the committed bytes.
+
 ## Status of the slices
 
 | Slice | State |
@@ -159,5 +185,5 @@ acceptance is a pixel comparison and not "it decoded".
 | `RunLengthDecode` | **Implemented** (2026-11-14) |
 | `CCITTFaxDecode` | **Implemented** (2026-11-15) |
 | `DCTDecode` | **Baseline (SOF0/SOF1) and progressive (SOF2) implemented, fancy upsampling** (2026-11-15); `JPXDecode` next |
-| `JPXDecode` | Planned |
+| `JPXDecode` | **Framing read and validated against OpenJPEG-written fixtures** (2026-11-28); samples planned |
 | `JBIG2Decode` | Planned |

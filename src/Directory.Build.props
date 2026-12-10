@@ -49,9 +49,9 @@
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
 
-    <Version>1.8.0</Version>
-    <AssemblyVersion>1.8.0.0</AssemblyVersion>
-    <FileVersion>1.8.0.0</FileVersion>
+    <Version>1.9.0</Version>
+    <AssemblyVersion>1.9.0.0</AssemblyVersion>
+    <FileVersion>1.9.0.0</FileVersion>
     <Authors>MPCoreDeveloper</Authors>
     <Company>SharpCorePDF</Company>
     <Product>SharpCorePDF</Product>
@@ -67,7 +67,7 @@
       consumer reads before downloading. It stays a pointer rather than a copy: the changelog is the
       detail, and two copies of the same notes drift the moment one of them is edited.
     -->
-    <PackageReleaseNotes>1.8.0 - One call reports the whole picture: IPdfDiagnoser.DiagnoseAsync returns the document, its fonts, its signatures, an optional PDF/A pre-flight and the merged, de-duplicated warnings, and tools/SharpCorePDF.Diagnostics prints it as text or JSON. PDF/A-4 (ISO 19005-4) is written. The image decoders now yield pixels for DCTDecode (baseline and progressive JPEG), CCITTFaxDecode (Group 3 and 4) and RunLengthDecode beside Flate, LZW and the ASCII filters, while JPXDecode and JBIG2Decode remain pass-through. A security and robustness pass hardens signature validation against wrapping, bounds what a stream may decode and how a file may size an allocation, and fixes parser and recovery defects found by independent readers, fuzzing and the veraPDF corpus. Every package ships a .snupkg beside the .nupkg, publish.yml pushes both, and a reproducible CI job packs the same commit twice and compares every entry. Since 1.6.0 the release also carries stationery (PdfStationery, a background template per page range with a default). Details: https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>1.9.0 - A JPEG 2000 payload is framed before it is decoded: the JP2 box structure and a raw codestream's main header answer the image's geometry, component count, sample precision, wavelet and component transform without decoding a sample, so JPXDecode is recognised, a well-formed payload is handed back undecoded, and a broken codestream is reported as damage rather than as an unknown filter; the samples themselves are the next slice and are not claimed here. Every external package moves to its current release - Microsoft.Extensions.* 11.0.1, SonarAnalyzer.CSharp 10.38, and xUnit v3 4.0.4 on Microsoft.Testing.Platform 2.5.3 with Microsoft.NET.Test.Sdk 18.13.0 and coverlet.collector 10.1.1. The Microsoft.Extensions floor is stated per leg because it differs: a net10.0 caller resolves 11.0.1, which ships lib/net10.0 as well as lib/net11.0, and a net11.0 caller takes the same assemblies from the Microsoft.NETCore.App shared framework, so the packed net11.0 dependency group states none. No public member is added and no shipped signature changes. Details: https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/CHANGELOG.md</PackageReleaseNotes>
   </PropertyGroup>
 
   <!--
@@ -122,7 +122,7 @@
     reason on the line (`// NOSONAR`), never repo-wide.
   -->
   <ItemGroup>
-    <PackageReference Include="SonarAnalyzer.CSharp" Version="10.35.0.4138" PrivateAssets="all" />
+    <PackageReference Include="SonarAnalyzer.CSharp" Version="10.38.0.16364" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>

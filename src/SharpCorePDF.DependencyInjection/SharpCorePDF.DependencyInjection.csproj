@@ -7,10 +7,22 @@
     <Description>Microsoft.Extensions.DependencyInjection registration for SharpCorePDF: one AddSharpCorePDF() call wires the merger, the inspector and the PDF engine, with optional configuration binding.</Description>
   </PropertyGroup>
 
+  <!--
+    One version for both legs. Microsoft.Extensions.* 11.0.1 is not a net11.0-only wave: the package
+    carries lib/net10.0 beside lib/net11.0 (and lib/netstandard2.0 for older callers), so the net10.0 leg
+    of this package compiles against the 11.0.1 net10.0 assembly rather than falling back to netstandard2.0.
+    The number is consumer-visible — it is the floor a caller's restore resolves — which is why it is
+    stated here rather than in a lock file that ships with nothing.
+
+    The net11.0 leg is different in kind: .NET 11 carries these assemblies inside the Microsoft.NETCore.App
+    shared framework (11.0.1), so NuGet prunes them from the packed net11.0 dependency group and a .NET 11
+    caller resolves them from the framework, with no package floor at all. Both legs are checked in the
+    packed nuspec by the release checklist.
+  -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.12" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.12" />
-    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Options" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>

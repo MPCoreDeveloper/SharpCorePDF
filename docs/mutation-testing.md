@@ -129,7 +129,7 @@ baseline would come from.
 
 The path is the command that was run: that first sweep predates `.config/dotnet-tools.json`, and installed the
 tool with `--tool-path .tools`. The manifest and `.tools/` held the same 5.0.0 at the time; the manifest now
-pins 5.1.0, and the solution-context re-run is recorded at the end of this file. `dotnet stryker` after
+pins 5.2.0, and the solution-context re-run is recorded at the end of this file. `dotnet stryker` after
 `dotnet tool restore` is the same tool from one pin — which is what the commands above and `mutation.yml` use,
 and what a clone has without any install step.
 
@@ -959,4 +959,59 @@ local 5.0.0 — `dotnet tool install dotnet-stryker --version 5.0.0 --tool-path 
 from the repository root with `--project` and the command-line `--mutate`, which applies the filter (839 of
 20,004). The pin, the config and the workflow are unchanged; the version is stated because 5.1.0 rejected
 one mutant at compile time in the earlier comparison, so a 5.1.0 re-run may move a point either way.
+
+## `ReadModels/PdfPageDetail.cs` (2026-12-10)
+
+The package refresh touched exactly one line of production code — the trailing `// NOSONAR S2365` on
+`Links` — so the file it sits in was read rather than assumed, with the manifest's own pin.
+
+**Harness note (5.2.0).** The note above is unchanged in this version: solution context still ignores the
+scope (`--solution SharpCorePDF.slnx --mutate "src/SharpCorePDF.Domain/ReadModels/PdfPageDetail.cs"` reports
+all four `src` projects as "Found project … to mutate" and runs the 1,494-test suite once per project, so
+that run was stopped), and project mode still refuses a `test-projects` entry while the solution sits beside
+the project ("Test projects cannot be specified when running Stryker in solution context"). Holding
+`SharpCorePDF.slnx` aside for the length of the run — renamed away and back, no content change — puts 5.2.0
+in project mode: 2,542 mutants created for `SharpCorePDF.Domain`, and `--mutate "**/PdfPageDetail.cs"` leaves
+**1**, which is the filter applying rather than the whole tree. The 5.0.0 tool path no longer installs here
+(the extraction leaves four assemblies and no `Stryker.CLI.dll`), so the workaround above is 5.2.0's.
+
+| File | Score | Killed | Survived | No coverage | Mutants |
+| --- | --- | --- | --- | --- | --- |
+| `ReadModels/PdfPageDetail.cs` | **0.00%** | 0 | 0 | 1 | 1 |
+
+A single mutant is not the file being thin: at `Standard` level the record's `required` properties, the
+`Links` filter and `DisplaySize` produce none, so the whole reading is the line below. The run took 1 minute
+16 seconds.
+
+- **L54, the `ToString()` interpolation — no coverage.** No test calls `PdfPageDetail.ToString()`, so nothing
+  pins the diagnostic text the type hands to a log or a console (`page 1: 0 image(s), 0 annotation(s), 0 form
+  field(s)`). It is a missing test rather than a redundant statement: one assertion on that line kills the
+  mutant, and it belongs in a test-only change rather than in a package refresh.
+
+The survivor is recorded, not papered over. Nothing in this file's behaviour changed in this release.
+
+## `Pdf/JpxCodestream.cs` (1.9.0, 2026-12-10)
+
+The file the `JPXDecode` slice puts its behaviour in: the JP2 box walk and the codestream main header, which is
+the part of the filter a caller can observe — a payload that identifies itself as JPEG 2000 and is broken
+becomes damage instead of an unknown filter. Read with the pinned tool and the workaround above —
+`SharpCorePDF.slnx` held aside, project mode, `--mutate "**/JpxCodestream.cs"`:
+
+| File | Score | Killed | Timeout | Compile errors | No coverage | Mutants |
+| --- | --- | --- | --- | --- | --- | --- |
+| `Pdf/JpxCodestream.cs` | **100.00%** | 120 | 93 | 6 | 0 | 255 |
+
+**No survivor, so there is nothing to explain.** The 93 timeouts are mutants whose covering test did not
+finish inside the runner's window; Stryker counts a timeout as detected, and they are stated here rather than
+folded into the kill count, so the number is not read as 213 kills out of 120. The 6 compile errors are
+mutants a `switch` arm cannot be built from, and the 36 ignored ones sit outside what `Standard` level
+mutates.
+
+The three other files the slice adds — `JpxMqDecoder.cs`, `JpxMqTables.cs` and `JpxContextLabels.cs` — are the
+tier-1 machinery named for `specs/006-jpx-decode/tasks.md` T011/T011b, and their definitive reading belongs
+with the passes that consume them (T012 onward). A combined run over all four was started on 2026-12-10: 411
+testable mutants, after 2,314 compile errors (the MQ table's rows are data and a mutated row breaks the
+decoder's initialisation) and 18,727 filtered out by the mutate scope. It was stopped after about fifteen
+minutes without writing a report, so the reading this release cites is the one above; `mutation.yml` covers
+the layer on its weekly run.
 

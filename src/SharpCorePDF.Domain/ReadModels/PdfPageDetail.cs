@@ -42,7 +42,7 @@ public sealed record PdfPageDetail
     public IReadOnlyList<PdfWarning> Warnings { get; init; } = [];
 
     /// <summary>Gets the annotations of the page that are hyperlinks.</summary>
-    public IReadOnlyList<PdfAnnotationInfo> Links => [.. Annotations.Where(annotation => annotation.IsLink)];
+    public IReadOnlyList<PdfAnnotationInfo> Links => [.. Annotations.Where(annotation => annotation.IsLink)]; // NOSONAR S2365: a filtered view, not a defensive copy
 
     /// <summary>Gets the size as a viewer displays it, that is with the rotation applied.</summary>
     public PdfPageSize DisplaySize => Size.Rotate(Rotation);

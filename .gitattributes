@@ -11,3 +11,8 @@
 # that made them and failed `ParityCorpusTests` on the Linux CI leg. The generator now writes LF
 # explicitly; this keeps the checkout from converting anything back.
 tests/SharpCorePDF.Tests/Assets/parity/** -text
+
+# The JPEG 2000 fixtures under Assets/jpx are read by byte and by offset, like the PDFs: a checkout that
+# rewrote a line ending would move every marker the framing parser reads.
+*.jp2 binary
+*.j2k binary
