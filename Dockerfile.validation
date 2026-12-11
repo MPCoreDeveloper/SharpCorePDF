@@ -1,0 +1,23 @@
+# The independent decoders this repository asks about, in a container, so a workstation that has neither
+# opj_decompress nor the wish to install it can still run the reading ADR-005 asks for.
+#
+#   docker compose -f docker-compose.validation.yml run --rm decoders
+#
+# The tools are Debian packages of the base image: `libopenjp2-tools` carries opj_decompress, OpenJPEG's own
+# command, and `jbig2dec` is the reader the JBIG2Decode slice will be held to -- installed now so the image
+# does not change under that check. The base tag is pinned; the OpenJPEG version a run used is printed by the
+# step that runs it, and `.github/workflows/validation.yml` installs the runner's own package, whose version
+# its log states.
+FROM python:3.12-slim-bookworm
+
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends libopenjp2-tools jbig2dec \
+    && rm -rf /var/lib/apt/lists/*
+
+# The same pin the rest of the harness uses (docs/tools/validation-requirements.txt), so a reading inside the
+# container and one outside it compare the fixtures with the same Pillow.
+RUN pip install --no-cache-dir pillow==13.0.0
+
+WORKDIR /sharpcorepdf
+
+ENTRYPOINT ["python", "docs/tools/validate-jpx.py", "--require-openjpeg"]

@@ -245,13 +245,15 @@ leave `Data` untouched: the payload is always the bytes the document holds.
 
 The length of the pixels is an invariant a caller can check instead of trusting — `Width × Height × channels`
 — and it is why an image whose geometry disagrees with its data, or whose palette does not reach as far as its
-largest index, is reported rather than reinterpreted. Three cases yield `null`, and the record always states
+largest index, is reported rather than reinterpreted. Five cases yield `null`, and the record always states
 which one it is:
 
 | Case | What the entry says | Why no pixels |
 | --- | --- | --- |
 | A `DCTDecode` image whose buffer is above the budget | `IsDecodable` true, `Filter` `DCTDecode`, `PixelFormat` null | A baseline or progressive JPEG is decoded to `Gray8`, `Rgb24` or `Cmyk32`; a buffer above the budget is measured rather than held. |
-| A filter the library does not decode — `JPXDecode`, `JBIG2Decode`, or a name it does not know | `IsDecodable` false, `Filter` names it, and the read warns with `ImageFilterUnsupported` | Nothing was decoded, so there are no samples to hand back. `JPXDecode` is framed first: the JP2 box structure and the J2K main header are read, so the width, height, components and precision are known, and a codestream that identifies itself as JPEG 2000 but is broken is reported as `ImageDataUnreadable` — its samples are the next slice. `JBIG2Decode` and an unknown name are not read at all. [`ADR-005`](../../adr/0005-image-filter-decoders.md) schedules the sample decoders. |
+| A `JPXDecode` image whose samples are above the budget | `IsDecodable` true, `Filter` `JPXDecode`, `PixelFormat` null | The codestream is inside the budget and its samples are not, so they are measured rather than held — the same rule a JPEG follows. |
+| A `JPXDecode` codestream in a form this edition does not reconstruct — a wavelet decomposition, precincts, a progression order other than LRCP, a code-block style beyond the default, a component transform, subsampled components or a second tile-part for one tile | `IsDecodable` false, `Filter` `JPXDecode`, and the read warns with `ImageFilterVariantUnsupported` | This is neither damage nor an unknown filter: the codestream is readable and states its own geometry, but the reconstruction is not there yet, so the bytes are handed back with the form named. |
+| `JBIG2Decode`, or a filter name the library does not know | `IsDecodable` false, `Filter` names it, and the read warns with `ImageFilterUnsupported` | Nothing was decoded, so there are no samples to hand back. A codestream that identifies itself as JPEG 2000 but is broken is a different answer: `IsDecodable` false with `ImageDataUnreadable`. |
 | A `Separation`, `DeviceN` or `Lab` space, sixteen bits per sample, a palette whose samples run past its table or whose table holds nothing, a width or height of zero, or a geometry the document does not state | `BitsPerComponent` or `ColorSpace` states which | The first needs a function evaluated, the second a rounding rule, the third a decision the file does not support, and the last a rectangle that is not there. Pixels are eight bit and channel-ordered by contract, so converting or guessing would hide the mismatch from the caller. |
 
 Neither a colour profile nor a tint transform is applied: the samples are what the document stores. That is

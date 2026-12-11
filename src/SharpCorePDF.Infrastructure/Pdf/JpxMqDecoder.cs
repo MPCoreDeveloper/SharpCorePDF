@@ -50,6 +50,29 @@ internal sealed class JpxMqDecoder
         a = 0x8000;
     }
 
+    /// <summary>Returns every context to the state a code-block starts in: state 0, most probable symbol 0.</summary>
+    public void ResetStates()
+    {
+        Array.Clear(state);
+        Array.Clear(mps);
+    }
+
+    /// <summary>Sets one context's initial state, which the standard does for three of the nineteen.</summary>
+    /// <param name="context">The context, in <c>0..18</c>.</param>
+    /// <param name="mostProbable">The most probable symbol the context starts with.</param>
+    /// <param name="stateIndex">The state, in <c>0..46</c>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A context or state index outside the table.</exception>
+    public void SetState(int context, bool mostProbable, int stateIndex)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(context);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(context, ContextCount);
+        ArgumentOutOfRangeException.ThrowIfNegative(stateIndex);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(stateIndex, JpxMqTables.StateCount);
+
+        state[context] = (byte)stateIndex;
+        mps[context] = mostProbable;
+    }
+
     /// <summary>Decodes one binary decision for a context.</summary>
     /// <param name="context">The context, in <c>0..18</c>.</param>
     /// <returns>The decoded symbol, 0 or 1.</returns>

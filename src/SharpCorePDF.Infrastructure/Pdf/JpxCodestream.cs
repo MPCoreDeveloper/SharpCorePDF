@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 
 namespace SharpCorePDF.Infrastructure.Pdf;
 
@@ -32,6 +33,69 @@ internal readonly record struct JpxImageInfo(
 }
 
 /// <summary>
+/// The layout a JPEG 2000 codestream states in its main header, which is everything a sample decoder needs
+/// before it reads the first packet.
+/// </summary>
+/// <param name="CodestreamOffset">Where the codestream starts inside the payload (a JP2 box may lead it).</param>
+/// <param name="CodestreamLength">The codestream's length in bytes.</param>
+/// <param name="TilePartOffset">Where the first tile-part's <c>SOT</c> sits, or <c>-1</c> when the header states none.</param>
+/// <param name="Width">The image width in samples.</param>
+/// <param name="Height">The image height in samples.</param>
+/// <param name="OriginX">The image's horizontal origin.</param>
+/// <param name="OriginY">The image's vertical origin.</param>
+/// <param name="TileWidth">The nominal tile width.</param>
+/// <param name="TileHeight">The nominal tile height.</param>
+/// <param name="TileOriginX">The tile grid's horizontal origin.</param>
+/// <param name="TileOriginY">The tile grid's vertical origin.</param>
+/// <param name="Components">The per-component precision and subsampling <c>SIZ</c> states.</param>
+/// <param name="CodingStyle">The coding-style flags <c>COD</c> states (precincts, <c>SOP</c>, <c>EPH</c>).</param>
+/// <param name="ProgressionOrder">The progression order <c>COD</c> states.</param>
+/// <param name="Layers">The number of quality layers.</param>
+/// <param name="DecompositionLevels">The wavelet decomposition levels.</param>
+/// <param name="CodeBlockWidthExponent">The code-block width exponent as <c>COD</c> states it, two below the real one.</param>
+/// <param name="CodeBlockHeightExponent">The code-block height exponent as <c>COD</c> states it, two below the real one.</param>
+/// <param name="CodeBlockStyle">The code-block style flags.</param>
+/// <param name="Reversible">Whether the 5/3 reversible wavelet is selected.</param>
+/// <param name="ComponentTransform">Whether a multiple-component transform is stated.</param>
+/// <param name="QuantizationStyle">The quantization style <c>QCD</c> states, or <c>-1</c> when it states none.</param>
+/// <param name="GuardBits">The number of guard bits <c>QCD</c> states.</param>
+/// <param name="Exponent">The first sub-band's exponent, which is the LL band's when there is no wavelet.</param>
+/// <param name="IsJp2Container">Whether the codestream arrived inside a JP2 <c>jp2c</c> box.</param>
+internal sealed record JpxLayout(
+    int CodestreamOffset,
+    int CodestreamLength,
+    int TilePartOffset,
+    int Width,
+    int Height,
+    int OriginX,
+    int OriginY,
+    int TileWidth,
+    int TileHeight,
+    int TileOriginX,
+    int TileOriginY,
+    JpxComponent[] Components,
+    int CodingStyle,
+    int ProgressionOrder,
+    int Layers,
+    int DecompositionLevels,
+    int CodeBlockWidthExponent,
+    int CodeBlockHeightExponent,
+    int CodeBlockStyle,
+    bool Reversible,
+    bool ComponentTransform,
+    int QuantizationStyle,
+    int GuardBits,
+    int Exponent,
+    bool IsJp2Container);
+
+/// <summary>One component's precision and subsampling, as <c>SIZ</c> states them.</summary>
+/// <param name="Precision">The sample precision in bits.</param>
+/// <param name="Signed">Whether the samples are signed.</param>
+/// <param name="HorizontalSubsampling">The component's horizontal subsampling factor.</param>
+/// <param name="VerticalSubsampling">The component's vertical subsampling factor.</param>
+internal readonly record struct JpxComponent(int Precision, bool Signed, int HorizontalSubsampling, int VerticalSubsampling);
+
+/// <summary>
 /// Reads the framing of a JPEG 2000 payload — the JP2 container or the raw codestream — far enough to know
 /// the image's geometry, components and coding style without decoding a single sample.
 /// </summary>
@@ -39,9 +103,10 @@ internal readonly record struct JpxImageInfo(
 /// <para>
 /// A <c>JPXDecode</c> payload in PDF is either a JP2 file or a bare J2K codestream. The main header of that
 /// codestream states everything this type answers: <c>SIZ</c> carries the geometry, tile size and
-/// per-component precision, and <c>COD</c> carries the wavelet (5/3 reversible or 9/7 irreversible) and
-/// whether a multiple-component transform applies. Decoding the samples — tier-1, tier-2 and the wavelet — is
-/// a separate step this type deliberately does not take.
+/// per-component precision, <c>COD</c> carries the wavelet (5/3 reversible or 9/7 irreversible) and whether a
+/// multiple-component transform applies, and <c>QCD</c> carries the exponents a sample decoder starts from.
+/// Decoding the samples — tier-1, tier-2 and the wavelet — is a separate step this type deliberately does not
+/// take.
 /// </para>
 /// <para>
 /// Every read is a bounds-checked slice and every failure is a <see langword="false"/>; a truncated, lying or
@@ -54,6 +119,7 @@ internal static class JpxCodestream
     private const ushort SocMarker = 0xFF4F;
     private const byte SizMarker = 0x51;
     private const byte CodMarker = 0x52;
+    private const byte QcdMarker = 0x5C;
     private const byte SotMarker = 0x90;
     private const byte SodMarker = 0x93;
     private const byte EocMarker = 0xD9;
@@ -69,14 +135,47 @@ internal static class JpxCodestream
     {
         info = default;
 
-        if (data.Length < 2)
+        if (!TryReadLayout(data, out var layout))
         {
             return false;
         }
 
-        return BinaryPrimitives.ReadUInt16BigEndian(data) == SocMarker
-            ? TryReadCodestream(data, isJp2: false, out info)
-            : TryReadJp2(data, out info);
+        var precision = layout.Components[0].Precision;
+        var uniform = true;
+
+        foreach (var component in layout.Components)
+        {
+            if (component.Precision != precision)
+            {
+                uniform = false;
+                break;
+            }
+        }
+
+        info = new JpxImageInfo(
+            layout.Width,
+            layout.Height,
+            layout.Components.Length,
+            precision,
+            uniform,
+            layout.DecompositionLevels,
+            layout.Reversible,
+            layout.ComponentTransform,
+            layout.IsJp2Container);
+
+        return true;
+    }
+
+    /// <summary>Reads the layout a JPEG 2000 payload states in its main header.</summary>
+    /// <param name="data">The payload: a JP2 file or a raw codestream.</param>
+    /// <param name="layout">The layout, when the main header could be read to its end.</param>
+    /// <returns><see langword="true"/> when the payload states a geometry, a coding style and its components.</returns>
+    public static bool TryReadLayout(ReadOnlySpan<byte> data, [NotNullWhen(true)] out JpxLayout? layout)
+    {
+        layout = null;
+
+        return TryFindCodestream(data, out var offset, out var length, out var isJp2)
+            && TryReadMainHeader(data.Slice(offset, length), offset, isJp2, out layout);
     }
 
     /// <summary>
@@ -104,25 +203,35 @@ internal static class JpxCodestream
             && BinaryPrimitives.ReadUInt32BigEndian(data.Slice(8, 4)) == 0x0D0A870A;
     }
 
-    /// <summary>Walks a JP2 file's boxes and reads the codestream the <c>jp2c</c> box carries.</summary>
-    /// <param name="data">The JP2 payload.</param>
-    /// <param name="info">The framing of the codestream, when one was found and read.</param>
-    /// <returns><see langword="true"/> when a signature box and a readable codestream are both present.</returns>
-    private static bool TryReadJp2(ReadOnlySpan<byte> data, out JpxImageInfo info)
+    /// <summary>Finds the codestream a payload carries, whether it is bare or inside a JP2 file.</summary>
+    /// <param name="data">The payload.</param>
+    /// <param name="offset">Where the codestream starts in the payload.</param>
+    /// <param name="length">How many bytes the codestream occupies.</param>
+    /// <param name="isJp2">Whether a JP2 container carried it.</param>
+    /// <returns><see langword="true"/> when the payload starts a codestream or carries one in a <c>jp2c</c> box.</returns>
+    private static bool TryFindCodestream(ReadOnlySpan<byte> data, out int offset, out int length, out bool isJp2)
     {
-        info = default;
+        offset = 0;
+        length = 0;
+        isJp2 = false;
+
+        if (data.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(data) == SocMarker)
+        {
+            length = data.Length;
+            return true;
+        }
+
         var position = 0;
         var sawSignature = false;
-        var sawCodestream = false;
 
         while (position + 8 <= data.Length)
         {
-            var length = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(position, 4));
+            var length32 = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(position, 4));
             var type = data.Slice(position + 4, 4);
             long boxLength;
             var headerLength = 8;
 
-            if (length == 1)
+            if (length32 == 1)
             {
                 if (position + 16 > data.Length)
                 {
@@ -139,13 +248,13 @@ internal static class JpxCodestream
                 boxLength = (long)extended;
                 headerLength = 16;
             }
-            else if (length == 0)
+            else if (length32 == 0)
             {
                 boxLength = data.Length - position;
             }
             else
             {
-                boxLength = length;
+                boxLength = length32;
             }
 
             if (boxLength < headerLength || boxLength > data.Length - position)
@@ -166,33 +275,36 @@ internal static class JpxCodestream
             }
             else if (IsBox(type, "jp2c"))
             {
-                if (!TryReadCodestream(payload, isJp2: true, out info))
+                if (!sawSignature)
                 {
                     return false;
                 }
 
-                sawCodestream = true;
+                offset = position + headerLength;
+                length = payload.Length;
+                isJp2 = true;
+                return true;
             }
 
             position += (int)boxLength;
-
-            if (sawCodestream)
-            {
-                break;
-            }
         }
 
-        return sawSignature && sawCodestream;
+        return false;
     }
 
-    /// <summary>Walks a codestream's main header until <c>SOT</c>, reading <c>SIZ</c> and <c>COD</c>.</summary>
-    /// <param name="data">The codestream.</param>
+    /// <summary>Walks a codestream's main header until <c>SOT</c>, reading <c>SIZ</c>, <c>COD</c> and <c>QCD</c>.</summary>
+    /// <param name="data">The codestream, already sliced out of the payload.</param>
+    /// <param name="offset">Where the codestream starts in the payload.</param>
     /// <param name="isJp2">Whether the codestream came from a JP2 <c>jp2c</c> box.</param>
-    /// <param name="info">The framing, when both markers were read.</param>
+    /// <param name="layout">The layout, when the markers this type needs were all read.</param>
     /// <returns><see langword="true"/> when <c>SIZ</c> and <c>COD</c> were both read before the tile data.</returns>
-    private static bool TryReadCodestream(ReadOnlySpan<byte> data, bool isJp2, out JpxImageInfo info)
+    private static bool TryReadMainHeader(
+        ReadOnlySpan<byte> data,
+        int offset,
+        bool isJp2,
+        [NotNullWhen(true)] out JpxLayout? layout)
     {
-        info = default;
+        layout = null;
 
         if (data.Length < 4 || BinaryPrimitives.ReadUInt16BigEndian(data) != SocMarker)
         {
@@ -201,8 +313,11 @@ internal static class JpxCodestream
 
         SizFields siz = default;
         CodFields cod = default;
+        QcdFields qcd = default;
         var sawSiz = false;
         var sawCod = false;
+        var sawQcd = false;
+        var tilePartOffset = -1;
         var position = 2;
 
         while (position + 2 <= data.Length)
@@ -222,9 +337,11 @@ internal static class JpxCodestream
                 case ReservedMarker:
                     return false;
                 case SotMarker:
+                    tilePartOffset = position;
+                    return sawSiz && sawCod && Build(siz, cod, qcd, sawQcd, offset, data.Length, tilePartOffset, isJp2, out layout);
                 case SodMarker:
                 case EocMarker:
-                    return sawSiz && sawCod && Build(siz, cod, isJp2, out info);
+                    return sawSiz && sawCod && Build(siz, cod, qcd, sawQcd, offset, data.Length, tilePartOffset, isJp2, out layout);
                 case TemMarker:
                 case >= 0xD0 and <= 0xD7:
                     position += 2;
@@ -263,35 +380,69 @@ internal static class JpxCodestream
 
                 sawCod = true;
             }
+            else if (marker == QcdMarker)
+            {
+                if (!TryReadQcd(segment, out qcd))
+                {
+                    return false;
+                }
+
+                sawQcd = true;
+            }
 
             position += 2 + segmentLength;
-
-            if (sawSiz && sawCod)
-            {
-                return Build(siz, cod, isJp2, out info);
-            }
         }
 
         return false;
     }
 
-    /// <summary>Combines the two marker's fields into the framing this type answers.</summary>
+    /// <summary>Combines the markers' fields into the layout this type answers.</summary>
     /// <param name="siz">The geometry <c>SIZ</c> stated.</param>
     /// <param name="cod">The coding style <c>COD</c> stated.</param>
+    /// <param name="qcd">The quantization <c>QCD</c> stated, when it stated one.</param>
+    /// <param name="hasQuantization">Whether a <c>QCD</c> segment was read.</param>
+    /// <param name="offset">Where the codestream starts in the payload.</param>
+    /// <param name="length">The codestream's length in bytes.</param>
+    /// <param name="tilePartOffset">Where the first tile-part's <c>SOT</c> sits, or <c>-1</c> when none was read.</param>
     /// <param name="isJp2">Whether the codestream came from a JP2 container.</param>
-    /// <param name="info">The framing.</param>
-    /// <returns><see langword="true"/>, because both markers were already validated.</returns>
-    private static bool Build(in SizFields siz, in CodFields cod, bool isJp2, out JpxImageInfo info)
+    /// <param name="layout">The layout.</param>
+    /// <returns><see langword="true"/>, because the markers were already validated.</returns>
+    private static bool Build(
+        in SizFields siz,
+        in CodFields cod,
+        in QcdFields qcd,
+        bool hasQuantization,
+        int offset,
+        int length,
+        int tilePartOffset,
+        bool isJp2,
+        [NotNullWhen(true)] out JpxLayout? layout)
     {
-        info = new JpxImageInfo(
+        layout = new JpxLayout(
+            offset,
+            length,
+            tilePartOffset,
             siz.Width,
             siz.Height,
+            siz.OriginX,
+            siz.OriginY,
+            siz.TileWidth,
+            siz.TileHeight,
+            siz.TileOriginX,
+            siz.TileOriginY,
             siz.Components,
-            siz.Precision,
-            siz.UniformPrecision,
+            cod.CodingStyle,
+            cod.ProgressionOrder,
+            cod.Layers,
             cod.DecompositionLevels,
+            cod.CodeBlockWidthExponent,
+            cod.CodeBlockHeightExponent,
+            cod.CodeBlockStyle,
             cod.Reversible,
             cod.ComponentTransform,
+            hasQuantization ? qcd.Style : -1,
+            qcd.GuardBits,
+            qcd.Exponent,
             isJp2);
 
         return true;
@@ -312,9 +463,9 @@ internal static class JpxCodestream
             return false;
         }
 
-        var components = BinaryPrimitives.ReadUInt16BigEndian(segment.Slice(34, 2));
+        var count = BinaryPrimitives.ReadUInt16BigEndian(segment.Slice(34, 2));
 
-        if (components == 0 || segment.Length < 36 + (3 * components))
+        if (count == 0 || segment.Length < 36 + (3 * count))
         {
             return false;
         }
@@ -329,29 +480,55 @@ internal static class JpxCodestream
             return false;
         }
 
-        if (BinaryPrimitives.ReadUInt32BigEndian(segment.Slice(18, 4)) == 0
-            || BinaryPrimitives.ReadUInt32BigEndian(segment.Slice(22, 4)) == 0)
+        var tileWidth = BinaryPrimitives.ReadUInt32BigEndian(segment.Slice(18, 4));
+        var tileHeight = BinaryPrimitives.ReadUInt32BigEndian(segment.Slice(22, 4));
+        var originX = BinaryPrimitives.ReadUInt32BigEndian(segment.Slice(10, 4));
+        var originY = BinaryPrimitives.ReadUInt32BigEndian(segment.Slice(14, 4));
+        var tileOriginX = BinaryPrimitives.ReadUInt32BigEndian(segment.Slice(26, 4));
+        var tileOriginY = BinaryPrimitives.ReadUInt32BigEndian(segment.Slice(30, 4));
+
+        if (tileWidth == 0 || tileHeight == 0
+            || originX > int.MaxValue || originY > int.MaxValue
+            || tileOriginX > int.MaxValue || tileOriginY > int.MaxValue)
         {
             return false;
         }
 
-        var precision = (segment[36] & 0x7F) + 1;
-        var uniform = true;
+        var components = new JpxComponent[count];
 
-        for (var index = 1; index < components; index++)
+        for (var index = 0; index < count; index++)
         {
-            if (((segment[36 + (3 * index)] & 0x7F) + 1) != precision)
+            var at = 36 + (3 * index);
+            var subsamplingX = segment[at + 1];
+            var subsamplingY = segment[at + 2];
+
+            if (subsamplingX == 0 || subsamplingY == 0)
             {
-                uniform = false;
-                break;
+                return false;
             }
+
+            components[index] = new JpxComponent(
+                (segment[at] & 0x7F) + 1,
+                (segment[at] & 0x80) != 0,
+                subsamplingX,
+                subsamplingY);
         }
 
-        siz = new SizFields((int)width, (int)height, components, precision, uniform);
+        siz = new SizFields(
+            (int)width,
+            (int)height,
+            (int)originX,
+            (int)originY,
+            (int)tileWidth,
+            (int)tileHeight,
+            (int)tileOriginX,
+            (int)tileOriginY,
+            components);
+
         return true;
     }
 
-    /// <summary>Reads the wavelet, component transform and decomposition levels a <c>COD</c> segment states.</summary>
+    /// <summary>Reads the coding style, geometry and wavelet a <c>COD</c> segment states.</summary>
     /// <param name="segment">The segment's payload, after its length field.</param>
     /// <param name="cod">The coding style, when the segment is well formed.</param>
     /// <returns><see langword="true"/> when the segment states a defined transform and component transform.</returns>
@@ -375,7 +552,38 @@ internal static class JpxCodestream
             return false;
         }
 
-        cod = new CodFields(segment[5], transform == 1, componentTransform == 1);
+        cod = new CodFields(
+            segment[0],
+            segment[1],
+            BinaryPrimitives.ReadUInt16BigEndian(segment.Slice(2, 2)),
+            componentTransform == 1,
+            segment[5],
+            segment[6],
+            segment[7],
+            segment[8],
+            transform == 1);
+
+        return true;
+    }
+
+    /// <summary>Reads the quantization style and the LL band's exponent a <c>QCD</c> segment states.</summary>
+    /// <param name="segment">The segment's payload, after its length field.</param>
+    /// <param name="qcd">The quantization, when the segment is well formed.</param>
+    /// <returns><see langword="true"/> when the segment states at least one exponent.</returns>
+    private static bool TryReadQcd(ReadOnlySpan<byte> segment, out QcdFields qcd)
+    {
+        qcd = default;
+
+        if (segment.Length < 2)
+        {
+            return false;
+        }
+
+        // A guarded, no-quantization segment states one byte for every sub-band: the exponent in the top
+        // five bits and a zero mantissa below them.
+        var style = segment[0] & 0x1F;
+
+        qcd = new QcdFields(style, (segment[0] >> 5) & 0x07, style == 0 ? segment[1] >> 3 : 0);
         return true;
     }
 
@@ -404,14 +612,48 @@ internal static class JpxCodestream
     /// <summary>The fields a <c>SIZ</c> segment carries that this type answers with.</summary>
     /// <param name="Width">The image width in samples.</param>
     /// <param name="Height">The image height in samples.</param>
-    /// <param name="Components">The number of components.</param>
-    /// <param name="Precision">The first component's precision in bits.</param>
-    /// <param name="UniformPrecision">Whether every component states that precision.</param>
-    private readonly record struct SizFields(int Width, int Height, int Components, int Precision, bool UniformPrecision);
+    /// <param name="OriginX">The image's horizontal origin.</param>
+    /// <param name="OriginY">The image's vertical origin.</param>
+    /// <param name="TileWidth">The nominal tile width.</param>
+    /// <param name="TileHeight">The nominal tile height.</param>
+    /// <param name="TileOriginX">The tile grid's horizontal origin.</param>
+    /// <param name="TileOriginY">The tile grid's vertical origin.</param>
+    /// <param name="Components">The per-component precision and subsampling.</param>
+    private readonly record struct SizFields(
+        int Width,
+        int Height,
+        int OriginX,
+        int OriginY,
+        int TileWidth,
+        int TileHeight,
+        int TileOriginX,
+        int TileOriginY,
+        JpxComponent[] Components);
 
     /// <summary>The fields a <c>COD</c> segment carries that this type answers with.</summary>
-    /// <param name="DecompositionLevels">The wavelet decomposition levels.</param>
-    /// <param name="Reversible">Whether the 5/3 reversible wavelet is selected.</param>
+    /// <param name="CodingStyle">The coding-style flags: precincts, <c>SOP</c> and <c>EPH</c>.</param>
+    /// <param name="ProgressionOrder">The progression order.</param>
+    /// <param name="Layers">The number of quality layers.</param>
     /// <param name="ComponentTransform">Whether a multiple-component transform is stated.</param>
-    private readonly record struct CodFields(int DecompositionLevels, bool Reversible, bool ComponentTransform);
+    /// <param name="DecompositionLevels">The wavelet decomposition levels.</param>
+    /// <param name="CodeBlockWidthExponent">The code-block width exponent, two below the real one.</param>
+    /// <param name="CodeBlockHeightExponent">The code-block height exponent, two below the real one.</param>
+    /// <param name="CodeBlockStyle">The code-block style flags.</param>
+    /// <param name="Reversible">Whether the 5/3 reversible wavelet is selected.</param>
+    private readonly record struct CodFields(
+        int CodingStyle,
+        int ProgressionOrder,
+        int Layers,
+        bool ComponentTransform,
+        int DecompositionLevels,
+        int CodeBlockWidthExponent,
+        int CodeBlockHeightExponent,
+        int CodeBlockStyle,
+        bool Reversible);
+
+    /// <summary>The fields a <c>QCD</c> segment carries that this type answers with.</summary>
+    /// <param name="Style">The quantization style: <c>0</c> states no quantization at all.</param>
+    /// <param name="GuardBits">The number of guard bits.</param>
+    /// <param name="Exponent">The first sub-band's exponent.</param>
+    private readonly record struct QcdFields(int Style, int GuardBits, int Exponent);
 }

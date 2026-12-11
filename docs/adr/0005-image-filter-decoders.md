@@ -2,7 +2,8 @@
 
 - **Status**: **Accepted** (2026-11-14) — `RunLengthDecode` (2026-11-14), `CCITTFaxDecode` (2026-11-15) and
   `DCTDecode` (baseline 2026-11-15, progressive 2026-11-15) implemented; `JPXDecode` framing read
-  (2026-11-28), its samples next; `JBIG2Decode` after it, one release slice each
+  (2026-11-28), its tier-1 and tier-2 layers decode the samples internally (2026-12-11) and `1.10.0` hands the
+  reversible 5/3 codestream back as pixels (2026-12-11); `JBIG2Decode` after it, one release slice each
 - **Date**: 2026-11-14
 - **Related**: [`docs/parity.md`](../parity.md) row 14,
   [`docs/manual/src/08-inspection.md`](../../manual/src/08-inspection.md),
@@ -178,6 +179,97 @@ The generator is [`docs/tools/make_jpx_fixtures.py`](../tools/make_jpx_fixtures.
 each codestream with `Image.save(format="JPEG2000", ...)` and each reference pixel file with
 `Image.open(...).tobytes()`. Running it again on the same Pillow version reproduces the committed bytes.
 
+**That stood-in reading was retired on 2026-12-11.** `docs/tools/validate-jpx.py` now runs
+`opj_decompress` — the command this ADR names as the acceptance — over all five fixtures in the container
+`docker-compose.validation.yml` builds, and every one agrees exactly with the pixels committed beside it; the
+record is in the tier-1 section below and `validation.yml` repeats the reading on every push.
+
+## Tier-1 and tier-2 land (2026-12-11)
+
+The entropy layers are now code in this repository, and the four reversible fixtures are the evidence:
+
+- `JpxMqDecoder` gained the two entry points tier-1 needs — a reset to the state a code-block starts in, and the
+  three contexts the standard seeds (`0` at state 4, `17` at 3, `18` at 46) — and the 47-state table was checked
+  against OpenJPEG's `mqc_states` for **every** state, not the first thirteen the earlier slice pinned.
+- `JpxTier1` decodes one code-block: the significance, magnitude-refinement and cleanup passes of Annex D, the
+  vertical-stripe scan, and the run-length mode, reconstructed in the doubled domain the coder works in.
+- `JpxBitReader` and `JpxTagTree` are Annex B.10.2: the seven bits a `0xFF` leaves its follower, the byte
+  alignment a header ends with, and the inclusion and zero-bit-plane trees that keep their state across layers.
+- `JpxSamples` walks the tile-parts and packets, decodes the code-blocks below them and level-shifts the result;
+  `JpxCodestream` now answers a whole `JpxLayout` rather than the framing alone.
+
+The acceptance is `JpxSamplesTests`: `jpx-gray-reversible.jp2`, `jpx-gray-raw.j2k`, `jpx-rgb-reversible.jp2` and
+`jpx-rgb-tiled.jp2` decode **bit-exactly** to the pixels committed beside them, and the lossy one, a truncated
+payload and codestreams whose coding markers state something else are refused. That is a stricter reading than
+the ±2 levels this ADR asks of a reversible path, because nothing between the code-block and the sample may
+round.
+
+**And it is now the tool this ADR names, not a stand-in.** `docs/tools/validate-jpx.py` decodes every fixture
+with `opj_decompress` and compares it with the committed pixels; run through `docker-compose.validation.yml`,
+all five agree **exactly** — the lossy fixture has a worst difference of 0 rather than the two levels its path
+allows. `validation.yml` repeats that reading on every push and fails when `opj_decompress` is absent instead of
+falling back to Pillow, so the "Pillow stood in for opj_decompress" caveat above now applies only to how the
+reference pixels were produced.
+
+Three facts cost a debugging round each and are written down rather than rediscovered:
+
+1. **The doubled domain.** The decoder's first cleanup pass uses `one = 1 << numbps`, which sits one bit-plane
+   above the encoder's most-significant pass, and the reference divides every coefficient by 2 as it copies a
+   code-block into the tile buffer. A decoder that reconstructs the encoder's plane directly ends up out by a
+   factor of two.
+2. **The aggregation bit is not per group of four.** The cleanup pass's run-length mode may only be used where
+   the four coefficients *and every one of their neighbours* are insignificant. Reading it as "the four carry no
+   flag yet" desynchronises the MQ stream at the first column beside a significant one, and every coefficient
+   after that point is noise — which is what the first run produced.
+3. **A code-block's stated length carries slack.** For a non-terminated pass the encoder states up to three
+   bytes more than the MQ coder produced, so a tile-part holds bytes the decoder never reads. A packet reader
+   that insists on consuming all of them fails a well-formed file.
+
+The boundary is narrow on purpose: one resolution (so no wavelet), the default code-block style, the reversible
+transform, one precinct per band, one tile-part per tile, the LRCP progression order and no multiple-component
+transform. `jpx-rgb-lossy.jp2` is refused because inverse quantization and the 9/7 lifting are still missing.
+Nothing is wired into `PdfImageFilters` yet, so a `JPXDecode` payload still reports its stored bytes with
+`IsDecodable` cleared: handing pixels back through `ImagePixels`, with its budgets and the four-component and
+truncated cases, is the next slice.
+
+## The samples reach a caller (1.10.0, 2026-12-11)
+
+The entropy layers landed as code one session earlier and nothing used them: `JPXDecode` still reported its
+bytes with `IsDecodable` cleared. This slice is the short one that changes what a caller sees, and it is
+deliberately small.
+
+`PdfImageFilters.Decode` now runs the decoder on a payload that identifies itself as JPEG 2000 and reports
+**what became of it** instead of collapsing it into a boolean:
+
+| The codestream | `IsDecodable` | Pixels | Warning |
+| --- | --- | --- | --- |
+| the subset the port states — reversible 5/3, one resolution, one precinct per band, LRCP, the default code-block style, no component transform, unit subsampling, one tile-part per tile, one, three or four components | true | `Gray8`, `Rgb24` or `Cmyk32` | none |
+| one the samples of which would not fit the caller's budget | true | none | none — the payload is measured, as a JPEG's is |
+| outside that subset | false | none | `ImageFilterVariantUnsupported` (new kind) |
+| readable frame, no usable tile data or a broken packet | false | none | `ImageDataUnreadable` |
+| not recognisably JPEG 2000 | false | none | `ImageFilterUnsupported` |
+
+The new kind is the part that makes the boundary usable rather than merely stated: a caller can tell "this file
+is damaged, ask for it again" from "this build does not reconstruct this form, re-encode the image or upgrade".
+It is one member added to a public enum, snapshotted in `PublicAPI.Unshipped.txt` in the same commit, and the
+enum's own remark already says the set is open and a `switch` over it must keep a `default` arm.
+
+**The pixels travel through the read model the way a JPEG's do.** `PdfImageInfo.Data` stays the stored
+codestream, `DecodedPixels` carries the samples and `PixelFormat` names the layout, so a caller that wants the
+JP2 still has it — the contract `1.2.0` established for `DCTDecode`. `JpxSamples.Interleave` is the one place
+the planar coefficients become the interleaved bytes that contract states.
+
+**What the slice is held to.** `PdfContentReaderTests` (the `Jpx` partial) embeds the four committed reversible
+codestreams in documents the reader opens, and asserts the samples against the pixels committed beside each
+fixture — bit-exact, through the same path a consumer uses. The variant, damaged and budget cases assert the
+warning kind each produces, which is the part a boolean could not express. `JpxSamplesTests` gained the budget
+and outcome assertions, and `docs/mutation-testing.md` records the reading of the files this slice touched.
+
+The remaining JPX work is unchanged and still open: inverse quantization and the 5/3 lifting (T014), the 9/7
+path (T015), RCT/ICT (T016), and the variants `ImageFilterVariantUnsupported` now names (T013b). Each needs
+fixtures that carry a decomposition, which is why the next slice starts with `make_jpx_fixtures.py` rather than
+with `dwt.c`.
+
 ## Status of the slices
 
 | Slice | State |
@@ -185,5 +277,5 @@ each codestream with `Image.save(format="JPEG2000", ...)` and each reference pix
 | `RunLengthDecode` | **Implemented** (2026-11-14) |
 | `CCITTFaxDecode` | **Implemented** (2026-11-15) |
 | `DCTDecode` | **Baseline (SOF0/SOF1) and progressive (SOF2) implemented, fancy upsampling** (2026-11-15); `JPXDecode` next |
-| `JPXDecode` | **Framing read and validated against OpenJPEG-written fixtures** (2026-11-28); samples planned |
+| `JPXDecode` | **Framing read and validated against OpenJPEG-written fixtures** (2026-11-28); tier-1 and tier-2 decode the samples (2026-12-11); **the reversible 5/3 codestream reaches a caller as `Gray8`/`Rgb24`/`Cmyk32` since `1.10.0`** (2026-12-11), and the forms it does not reconstruct are named by `ImageFilterVariantUnsupported`; the wavelet, inverse quantization and the 9/7 path are the remaining slice |
 | `JBIG2Decode` | Planned |

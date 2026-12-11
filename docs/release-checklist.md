@@ -676,6 +676,45 @@ What the security and robustness pass changed in the read path is in `docs/valid
 scorecard's row 14 now reads that `RunLengthDecode`, `CCITTFaxDecode` and `DCTDecode` yield pixels while
 `JPXDecode` and `JBIG2Decode` remain pass-through.
 
+## G1–G9 at `1.10.0` (prepared, 2026-12-11)
+
+This version finishes the JPEG 2000 slice `1.9.0` opened: the samples the framing described are now reconstructed
+and handed back — for the reversible codestream this build ports — through the same `DecodedPixels`/`PixelFormat`
+contract `DCTDecode` has used since `1.2.0`. It adds one member to a public enum,
+`PdfWarningKind.ImageFilterVariantUnsupported`, so that "this codestream is in a form this build does not
+reconstruct" is a different answer from damage and from an unknown filter. Nothing else on the surface changes
+shape.
+
+| Gate | State at `1.10.0` (in the working tree) | Evidence |
+| --- | --- | --- |
+| G0 — the id | **Closed** | the five ids are unchanged since `1.0.0`; `1.10.0` adds a version to ids the project already owns |
+| G1 — the surface has stopped moving | **Yes, one additive member** | `src/SharpCorePDF.Domain/PublicAPI.Unshipped.txt` gains `PdfWarningKind.ImageFilterVariantUnsupported`; no shipped member changes shape, and the enum's own remark already said the set is open and a `switch` over it must keep a `default` arm; `RS0016`/`RS0017` are build errors and the `Release` build is 0 warnings, 0 errors |
+| G2 — the shipped leg | **Unchanged: both legs ship** | `dotnet pack .\SharpCorePDF.slnx -c Release` writes five `1.10.0` `.nupkg` and four `.snupkg` (the entry point carries no assembly, so no symbol package); every layer carries `lib/net10.0` and `lib/net11.0` |
+| G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.10.0] - 2026-12-11` — the pixels, the new warning kind, the changed damage classification and the known limits — and `PackageReleaseNotes` in `src/Directory.Build.props` carries the same summary onto all five package pages |
+| G4 — symbols and reproducible binaries | **Yes, mechanism unchanged since 2026-11-14** | five `.nupkg`, four `.snupkg`; the `reproducible` CI job packs the same commit twice and compares every entry; code signing is still not done |
+| G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the policy and the secret live on nuget.org and in the repository settings; `1.10.0` needs no new subject |
+| G6 — a dry run on the commit to be tagged | **Not run** | the owner's step, after `ci.yml` finishes on the commit the tag will point at |
+| G7 — the tag equals `<Version>` | **`<Version>` is `1.10.0`; no tag yet** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.10.0` / `1.10.0.0`; the tag is cut after the gate is read for the commit it names (G9) |
+| G8 — the packages reach the feed | **Not yet** | the tag push runs `publish.yml`; until it has, the two statements about what is *on* the feed — this file's opening table and the line in `docs/cloud-savings.md` — still read `1.9.0`, because a version on a page is a fact about the feed and not about the tree |
+| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release --no-incremental` → 0 warnings, 0 errors; `dotnet test` **1,530 passed, 0 failed, 0 skipped** on each of `net11.0` and `net10.0`; a scoped Stryker run over `Pdf/JpxSamples.cs` scored **100.00 %** (403 killed, 0 survived — `docs/mutation-testing.md`); `docs/tools/validate-jpx.py --require-openjpeg` decodes the five committed fixtures with OpenJPEG's own command and every one agrees exactly (`docs/validation.md` check 13); the Windows AOT publish is 0 warnings and `--expect-aot` prints `aot=True pages=2 chars=26 bytes=1349`, `AOT smoke: ok`, exit 0; the examples app runs all 22 examples and exits 0 |
+
+The manual is the `1.10.0` edition: `docs/SharpCorePDF-Manual-1.10.0.pdf`, 28 chapters, 130 pages, 244 bookmarks,
+built by `tools/SharpCorePDF.Manual` from the same sources (`check: ok`). Chapter 8's table separates the two
+JPEG 2000 answers without pixels from the rest, chapter 27's "What `JPXDecode` answers today" states the subset and
+the three warnings, and the preface records `1.10.0`.
+
+Every document that names the current release moved with it: the README's capability sentence, manual link and
+test count, and `docs/README.md`'s edition line. Two statements deliberately did not move, because they are about
+the feed rather than the tree — the opening table above and `docs/cloud-savings.md`; both read `1.10.0` once
+`publish.yml` has pushed it.
+
+What is deliberately not in this version, and is tracked rather than implied:
+
+- **The rest of JPEG 2000.** Inverse quantization, the 5/3 and 9/7 lifting steps and the RCT/ICT transform are
+  `specs/006-jpx-decode/tasks.md` T014–T016. A codestream that needs them is refused with
+  `ImageFilterVariantUnsupported`, which names the form rather than leaving the caller to guess.
+- **`JBIG2Decode`** remains a pass-through, the other half of the limit parity row 14 names.
+
 ## G1–G9 at `1.9.0` (prepared, 2026-12-10)
 
 This version writes what the tree gathered since `1.8.0`: the first slice of `JPXDecode` — the JP2 container

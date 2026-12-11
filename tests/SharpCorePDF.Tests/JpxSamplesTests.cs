@@ -1,0 +1,180 @@
+using SharpCorePDF.Infrastructure.Pdf;
+
+namespace SharpCorePDF.Tests;
+
+/// <summary>
+/// Tests of the sample decoder: that a reversible codestream OpenJPEG wrote through Pillow 13.0.0 decodes to
+/// the pixels committed beside it, and that everything outside the slice's stated boundary is refused.
+/// </summary>
+/// <remarks>
+/// The reference is Pillow's decode of each fixture (<c>*.expected.bin</c>), which is OpenJPEG itself. A
+/// reversible codestream must match it exactly, because nothing in the path from the code-block to the sample
+/// is allowed to round; that is what makes this comparison the acceptance for the tier-1 and tier-2 port.
+/// </remarks>
+public sealed class JpxSamplesTests
+{
+    /// <summary>The sample budget the fixtures are decoded under: far more than a 16 x 16 image needs.</summary>
+    private const int Budget = 1 << 20;
+
+    /// <summary>One reversible fixture decodes to exactly the samples the reference committed beside it.</summary>
+    /// <param name="name">The fixture file name.</param>
+    /// <param name="components">The number of components the image interleaves.</param>
+    [Theory]
+    [InlineData("jpx-gray-reversible.jp2", 1)]
+    [InlineData("jpx-gray-raw.j2k", 1)]
+    [InlineData("jpx-rgb-reversible.jp2", 3)]
+    [InlineData("jpx-rgb-tiled.jp2", 3)]
+    public void Decodes_a_reversible_fixture_to_the_reference_samples(string name, int components)
+    {
+        var payload = File.ReadAllBytes(Fixture(name));
+        var expected = File.ReadAllBytes(Fixture(name + ".expected.bin"));
+
+        Assert.True(JpxSamples.TryDecode(payload, Budget, out var image, out var outcome));
+        Assert.Equal(JpxSampleOutcome.Decoded, outcome);
+        Assert.Equal(16, image.Width);
+        Assert.Equal(16, image.Height);
+        Assert.Equal(components, image.Planes.Length);
+        Assert.Equal(expected, Interleave(image, components));
+    }
+
+    /// <summary>The interleaving the read model ships agrees with the one this file compares against.</summary>
+    [Fact]
+    public void Interleaves_the_planes_the_way_the_read_model_states_them()
+    {
+        Assert.True(JpxSamples.TryDecode(File.ReadAllBytes(Fixture("jpx-rgb-reversible.jp2")), Budget, out var image, out _));
+
+        var (format, pixels) = JpxSamples.Interleave(image);
+
+        Assert.Equal("Rgb24", format);
+        Assert.Equal(Interleave(image, 3), pixels.ToArray());
+    }
+
+    /// <summary>An image whose samples do not fit the caller's budget is measured and refused, not decoded.</summary>
+    [Fact]
+    public void Refuses_an_image_that_needs_more_samples_than_the_budget()
+    {
+        var payload = File.ReadAllBytes(Fixture("jpx-rgb-reversible.jp2"));
+
+        Assert.False(JpxSamples.TryDecode(payload, 767, out _, out var outcome));
+        Assert.Equal(JpxSampleOutcome.TooLarge, outcome);
+    }
+
+    /// <summary>A budget of zero holds nothing, which is not the same answer as damage.</summary>
+    [Fact]
+    public void Holds_nothing_for_a_budget_of_zero()
+    {
+        var payload = File.ReadAllBytes(Fixture("jpx-gray-reversible.jp2"));
+
+        Assert.False(JpxSamples.TryDecode(payload, 0, out _, out var outcome));
+        Assert.Equal(JpxSampleOutcome.TooLarge, outcome);
+    }
+
+    /// <summary>The lossy fixture is refused: inverse quantization and the 9/7 wavelet are the next slice.</summary>
+    [Fact]
+    public void Refuses_the_lossy_fixture_whose_wavelet_is_not_ported()
+    {
+        Assert.False(JpxSamples.TryDecode(File.ReadAllBytes(Fixture("jpx-rgb-lossy.jp2")), Budget, out _, out var outcome));
+        Assert.Equal(JpxSampleOutcome.Variant, outcome);
+    }
+
+    /// <summary>A payload cut in half states no end and cannot be decoded to the samples it promises.</summary>
+    [Fact]
+    public void Refuses_a_payload_cut_before_its_last_tile_part()
+    {
+        var payload = File.ReadAllBytes(Fixture("jpx-gray-reversible.jp2"));
+
+        Assert.False(JpxSamples.TryDecode(payload.AsSpan(0, payload.Length / 2).ToArray(), Budget, out _, out var outcome));
+        Assert.Equal(JpxSampleOutcome.Damaged, outcome);
+    }
+
+    /// <summary>A codestream whose coding style marker states the irreversible wavelet is refused.</summary>
+    [Fact]
+    public void Refuses_a_codestream_that_states_the_irreversible_wavelet()
+    {
+        var payload = File.ReadAllBytes(Fixture("jpx-gray-reversible.jp2"));
+        payload[CodSegment(payload) + 9] = 0;
+
+        Assert.False(JpxSamples.TryDecode(payload, Budget, out _, out var outcome));
+        Assert.Equal(JpxSampleOutcome.Variant, outcome);
+    }
+
+    /// <summary>A codestream that states a wavelet decomposition is refused: the lifting steps are not ported.</summary>
+    [Fact]
+    public void Refuses_a_codestream_that_states_a_decomposition_level()
+    {
+        var payload = File.ReadAllBytes(Fixture("jpx-gray-reversible.jp2"));
+        payload[CodSegment(payload) + 5] = 1;
+
+        Assert.False(JpxSamples.TryDecode(payload, Budget, out _, out var outcome));
+        Assert.Equal(JpxSampleOutcome.Variant, outcome);
+    }
+
+    /// <summary>A codestream that states precincts is refused: only one precinct per band is read.</summary>
+    [Fact]
+    public void Refuses_a_codestream_that_states_precincts()
+    {
+        var payload = File.ReadAllBytes(Fixture("jpx-gray-reversible.jp2"));
+        payload[CodSegment(payload)] = 1;
+
+        Assert.False(JpxSamples.TryDecode(payload, Budget, out _, out var outcome));
+        Assert.Equal(JpxSampleOutcome.Variant, outcome);
+    }
+
+    /// <summary>A codestream whose code-blocks state a coding style beyond the default is refused.</summary>
+    [Fact]
+    public void Refuses_a_codestream_that_states_a_code_block_style()
+    {
+        var payload = File.ReadAllBytes(Fixture("jpx-gray-reversible.jp2"));
+        payload[CodSegment(payload) + 8] = 1;
+
+        Assert.False(JpxSamples.TryDecode(payload, Budget, out _, out var outcome));
+        Assert.Equal(JpxSampleOutcome.Variant, outcome);
+    }
+
+    /// <summary>The path of a committed JPEG 2000 fixture.</summary>
+    /// <param name="name">The fixture file name.</param>
+    /// <returns>The absolute path under the test assets folder.</returns>
+    private static string Fixture(string name) => Path.Combine(TestAssets.Folder, "jpx", name);
+
+    /// <summary>Finds where a codestream's <c>COD</c> segment starts, insisting that the fixture carries one.</summary>
+    /// <param name="payload">The codestream to search.</param>
+    /// <returns>The index of the segment's first field, after the marker and its length.</returns>
+    private static int CodSegment(byte[] payload)
+    {
+        for (var index = 0; index + 4 <= payload.Length; index++)
+        {
+            if (payload[index] == 0xFF && payload[index + 1] == 0x52)
+            {
+                return index + 4;
+            }
+        }
+
+        Assert.Fail("the fixture has to carry a COD marker");
+        return -1;
+    }
+
+    /// <summary>Interleaves the planes the way a reader hands pixels back.</summary>
+    /// <param name="image">The decoded image.</param>
+    /// <param name="components">The number of components to interleave.</param>
+    /// <returns>One byte per sample, components interleaved per pixel.</returns>
+    private static byte[] Interleave(JpxSampleImage image, int components)
+    {
+        var width = image.Planes[0].Width;
+        var height = image.Planes[0].Height;
+        var bytes = new byte[width * height * components];
+
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                for (var component = 0; component < components; component++)
+                {
+                    var sample = image.Planes[component].Samples[(y * width) + x];
+                    bytes[(((y * width) + x) * components) + component] = (byte)sample;
+                }
+            }
+        }
+
+        return bytes;
+    }
+}

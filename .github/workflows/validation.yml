@@ -14,6 +14,8 @@
 #   rendering   render-compare.py: PDFium and MuPDF paint the same pages
 #   incremental validate-incremental.py: every revision stands alone, /ID[0] holds, an update only appends
 #   signatures  validate-signatures.py --manifest: pyHanko agrees on integrity, trust and coverage
+#   jpx         validate-jpx.py: OpenJPEG's own opj_decompress reads every committed JPEG 2000 fixture back
+#               to the pixels committed beside it, which is the acceptance ADR-005 states for that slice
 #   fuzz seeds  every fuzz target runs over its seeds in process, so a harness that rots is noticed here and
 #               not in the weekly fuzzing run (robustness.yml)
 #   hostile     corpus-robustness.py over the documents it synthesizes for the failure classes the review named
@@ -64,6 +66,12 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --quiet -r docs/tools/validation-requirements.txt
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
           npm install --silent --no-save --prefix "$RUNNER_TEMP/pdfjs" "pdfjs-dist@${PDFJS_VERSION}"
+
+      # The JPEG 2000 check runs OpenJPEG's own command, which is what ADR-005 names as the acceptance for
+      # that slice. The step below passes --require-openjpeg, so a runner without it fails instead of quietly
+      # falling back to Pillow's build of the same library.
+      - name: Install OpenJPEG
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libopenjp2-tools
 
       - name: Build the examples and the validation harness
         run: |
@@ -121,6 +129,12 @@ jobs:
 
       - name: Signatures, pyHanko
         run: python docs/tools/validate-signatures.py --manifest "$RUNNER_TEMP/corpus/manifest.json"
+
+      # The committed fixtures, not the example output: this asks whether the codestreams the JPEG 2000 slice
+      # is held to still decode to the pixels committed beside them, by the decoder the ADR names.
+      # --require-openjpeg makes the absence of opj_decompress a failure rather than a quieter reading.
+      - name: JPEG 2000 fixtures, OpenJPEG
+        run: python docs/tools/validate-jpx.py --require-openjpeg tests/SharpCorePDF.Tests/Assets/jpx
 
       - name: Fuzz targets over their seeds
         run: |

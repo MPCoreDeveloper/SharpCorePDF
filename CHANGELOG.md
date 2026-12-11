@@ -20,6 +20,47 @@ against an empty feed.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-11
+
+### Added
+
+- **A JPEG 2000 image now comes back as pixels, for the reversible codestream this build reconstructs.**
+  `JPXDecode` was framed since `1.9.0` and handed back undecoded; the reader now runs the decoder over the
+  payload and exposes the samples through the read model the way `DCTDecode` has since `1.2.0`: `Data` stays
+  the stored codestream, `DecodedPixels` carries the samples and `PixelFormat` is `Gray8`, `Rgb24` or `Cmyk32`.
+  The decoder is written here against ISO/IEC 15444-1 Annexes B.10, C and D — the MQ arithmetic coder, the
+  tier-1 bit-plane passes, the packet headers and tag trees, the code-block walk and the level shift — with no
+  package and no native library, and it is held to OpenJPEG's own `opj_decompress`: the four committed
+  reversible fixtures decode to the pixels committed beside them **bit for bit**, and
+  `docs/tools/validate-jpx.py` repeats that reading on every push (`docs/validation.md` check 13).
+- **`PdfWarningKind.ImageFilterVariantUnsupported`**, so "this codestream is in a form this build does not
+  reconstruct" is a different answer from "this file is damaged" and from "this library does not know this
+  filter". It is one member added to the enum, snapshotted in `PublicAPI.Unshipped.txt` in the same commit, and
+  a `switch` over `PdfWarningKind` already had to keep a `default` arm.
+
+### Changed
+
+- **A JPEG 2000 payload that identifies itself and cannot be read is now damage for the whole payload**, not
+  only for its frame: a codestream whose main header reads but whose tile data is missing, broken or cut short
+  is reported with `ImageDataUnreadable` and no pixels, where `1.9.0` reported it as an undecoded filter. The
+  distinction a caller sees is unchanged in shape — damage, unsupported form, unknown filter — and is now made
+  against the samples rather than against the main header alone.
+- **The documented answers of `JPXDecode` narrowed and sharpened**: a codestream outside the subset that is
+  ported (a wavelet decomposition, precincts, a progression order other than LRCP, a code-block style beyond the
+  default, a component transform, subsampled components, a second tile-part for one tile) is refused with the
+  new warning rather than the generic one. `docs/parity.md` row 14, the manual's chapters 8 and 27 and
+  [`ADR-005`](docs/adr/0005-image-filter-decoders.md) state the subset and the remaining slices.
+
+### Known limits at 1.10.0
+
+- **The JPEG 2000 decoder reconstructs the reversible 5/3 codestream only.** Inverse quantization, the 5/3 and
+  9/7 lifting steps and the RCT/ICT component transform are the next slice, so `jpx-rgb-lossy.jp2` and any
+  codestream with a wavelet decomposition is refused with `ImageFilterVariantUnsupported` rather than decoded.
+- **`JBIG2Decode` remains a pass-through.** Its payload is handed back with `IsDecodable` cleared, exactly as
+  `1.9.0` did, and ADR-005 schedules it after the JPEG 2000 wavelet.
+- The two limits `1.9.0` named are unchanged and unrelated: no symbol package signing, and the 90% new-code
+  coverage floor is measured locally rather than entered on the SonarCloud gate.
+
 ## [1.9.0] - 2026-12-10
 
 ### Added

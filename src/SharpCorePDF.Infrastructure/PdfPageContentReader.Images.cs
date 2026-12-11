@@ -242,6 +242,18 @@ public sealed partial class PdfPageContentReader
                     pixels = jpegPixels;
                 }
 
+                // A JPEG 2000 image is the same shape: Data is the codestream the document holds, and the
+                // samples are what the port reconstructed from it. The codestream's own geometry has to
+                // agree with the dictionary the document states, for the same reason the JPEG frame does.
+                if (pixels is null
+                    && entry.Samples is { } samples
+                    && samples.Planes.Length > 0
+                    && samples.Width == entry.Width
+                    && samples.Height == entry.Height)
+                {
+                    (format, pixels) = JpxSamples.Interleave(samples);
+                }
+
                 images.Add(new PdfImageInfo
                 {
                     Id = entry.Id,
@@ -507,6 +519,8 @@ public sealed partial class PdfPageContentReader
             entry.IsDecodable = payload.IsDecodable;
             entry.ByteLength = payload.Length;
             entry.Data = payload.Data;
+            entry.Samples = payload.Samples;
+            entry.UnsupportedVariant = payload.UnsupportedVariant;
 
             var (mask, maskStream) = BuildMask(entry.Id, pageNumber, dictionary);
 
@@ -524,6 +538,16 @@ public sealed partial class PdfPageContentReader
                 warnings.Add(new(
                     PdfWarningKind.ImageFilterUnsupported,
                     $"'{reader.SourceName}': image {entry.Id} on page {pageNumber} uses the filter chain {entry.Filter}, which the library does not decode; its raw bytes are returned."));
+            }
+
+            // The payload is JPEG 2000 and the filter is one this library decodes, but the codestream states a
+            // form the port does not reconstruct yet. That is a different answer from "damaged" and from "an
+            // unknown filter", and it is the one a caller needs to decide whether to re-encode the image.
+            if (payload.UnsupportedVariant)
+            {
+                warnings.Add(new(
+                    PdfWarningKind.ImageFilterVariantUnsupported,
+                    $"'{reader.SourceName}': image {entry.Id} on page {pageNumber} is JPEG 2000 in a form this library does not decode yet (a wavelet decomposition, precincts, a progression other than LRCP, a code-block style beyond the default, a component transform, subsampled components or a second tile-part); its raw bytes are returned."));
             }
 
             if (entry.Width is null || entry.Height is null)
@@ -665,6 +689,12 @@ public sealed partial class PdfPageContentReader
         public long ByteLength { get; set; }
 
         public ReadOnlyMemory<byte>? Data { get; set; }
+
+        /// <summary>Gets or sets the samples a JPEG 2000 payload decoded to, when it decoded at all.</summary>
+        public JpxSampleImage? Samples { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether the payload states a variant this build does not decode.</summary>
+        public bool UnsupportedVariant { get; set; }
 
         public PdfImageMask? Mask { get; set; }
 

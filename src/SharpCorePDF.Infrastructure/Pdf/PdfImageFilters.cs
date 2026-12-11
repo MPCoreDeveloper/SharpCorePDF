@@ -11,12 +11,16 @@ namespace SharpCorePDF.Infrastructure.Pdf;
 /// <param name="Filter">The filter chain as the document declares it, or <see langword="null"/>.</param>
 /// <param name="Length">The length of the payload, whether or not it is buffered.</param>
 /// <param name="Data">The payload, or <see langword="null"/> when it is above the inline budget.</param>
+/// <param name="Samples">The samples a JPEG 2000 payload decoded to, or <see langword="null"/>.</param>
+/// <param name="UnsupportedVariant">Whether the payload states a form of its filter that this build does not decode.</param>
 internal readonly record struct PdfPayload(
     bool IsDecodable,
     bool Failed,
     string? Filter,
     long Length,
-    ReadOnlyMemory<byte>? Data);
+    ReadOnlyMemory<byte>? Data,
+    JpxSampleImage? Samples = null,
+    bool UnsupportedVariant = false);
 
 /// <summary>
 /// Decodes image and attachment payloads without throwing for what the library does not implement.
@@ -82,19 +86,35 @@ internal static class PdfImageFilters
                 // still better than nothing.
                 var decodable = IsDecodablePassThrough(name) && index == filters.Count - 1;
 
-                // A JPXDecode payload is framed, not decoded: the main header is enough to tell a broken
-                // codestream from one this library simply has no sample decoder for yet. A broken one is
-                // damage, not an unsupported filter, which is the distinction the two warnings exist for.
-                // Only a payload that positively identifies itself as JPEG 2000 is judged this way; an
-                // unrecognisable blob stays an unsupported filter rather than being called damage.
-                if (name == "JPXDecode"
-                    && JpxCodestream.LooksLikeJpx(current.Span)
-                    && (!JpxCodestream.TryRead(current.Span, out var jpx)
-                        || jpx.Width <= 0
-                        || jpx.Height <= 0
-                        || jpx.Components <= 0))
+                // A JPXDecode payload is the one pass-through filter this library also decodes: the codestream
+                // states its own geometry and a subset of it is reconstructed below. The stored bytes stay the
+                // payload, so a caller that wants the codestream still has it — the same contract DCTDecode
+                // keeps with the JPEG.
+                //
+                // What became of it is reported rather than collapsed into a boolean: a codestream that cannot
+                // be read is damage, one that states a form this build does not reconstruct is a variant, and
+                // one whose samples would not fit the caller's budget is neither. Only a payload that
+                // positively identifies itself as JPEG 2000 is judged this way.
+                if (name == "JPXDecode" && JpxCodestream.LooksLikeJpx(current.Span))
                 {
-                    return new PdfPayload(false, true, description, length, buffered ? Buffer(current, maxInlineBytes) : null);
+                    var data = buffered ? Buffer(current, maxInlineBytes) : null;
+
+                    if (buffered)
+                    {
+                        JpxSamples.TryDecode(current.Span, maxInlineBytes, out var samples, out var outcome);
+
+                        return outcome switch
+                        {
+                            JpxSampleOutcome.Decoded => new PdfPayload(true, false, description, length, data, samples),
+                            JpxSampleOutcome.TooLarge => new PdfPayload(true, false, description, length, data),
+                            JpxSampleOutcome.Variant => new PdfPayload(false, false, description, length, data, UnsupportedVariant: true),
+                            _ => new PdfPayload(false, true, description, length, data),
+                        };
+                    }
+
+                    // Nothing was buffered, so nothing could be decoded and nothing is judged: a payload above
+                    // the inline budget is measured, not called damaged.
+                    return new PdfPayload(false, false, description, length, null);
                 }
 
                 return new PdfPayload(decodable, false, description, length, buffered ? Buffer(current, maxInlineBytes) : null);

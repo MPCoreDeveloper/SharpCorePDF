@@ -21,11 +21,12 @@ namespace SharpCorePDF.Domain.ReadModels;
 /// <see cref="IsBuffered"/> are what tell the two cases apart.
 /// </para>
 /// <para>
-/// The bytes are never rasterised, resampled or converted. A <c>DCTDecode</c> image is returned exactly
-/// as the file holds it, because a JPEG is a format the caller can already read; every other supported
-/// filter is decoded to the samples the image declares. A filter the library does not decode leaves
-/// <see cref="IsDecodable"/> cleared and <see cref="Filter"/> naming it, and the raw bytes are still
-/// returned rather than the entry being skipped.
+/// The bytes are never rasterised, resampled or converted. A <c>DCTDecode</c> or <c>JPXDecode</c> image is
+/// returned exactly as the file holds it, because a JPEG and a JPEG 2000 codestream are formats the caller can
+/// already read; the samples this library decodes from either travel in <see cref="DecodedPixels"/>, so a caller
+/// that wants the original stream still has it. Every other supported filter is decoded to the samples the
+/// image declares. A filter the library does not decode leaves <see cref="IsDecodable"/> cleared and
+/// <see cref="Filter"/> naming it, and the raw bytes are still returned rather than the entry being skipped.
 /// </para>
 /// </remarks>
 public sealed record PdfImageInfo
@@ -73,11 +74,14 @@ public sealed record PdfImageInfo
     public string? Filter { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether the payload is in the form the caller asked for. It is
-    /// <see langword="false"/> for a filter the library does not decode — <c>JPXDecode</c>,
-    /// <c>JBIG2Decode</c>, <c>CCITTFaxDecode</c>, <c>LZWDecode</c>, <c>RunLengthDecode</c> — whose raw
-    /// bytes are returned as they are. A <c>DCTDecode</c> image is decodable: it is already in a form a
-    /// consumer reads.
+    /// Gets a value indicating whether the payload is in the form the caller asked for: <see langword="true"/>
+    /// when the filter chain is one this library decodes, and <see langword="false"/> when it is not. A
+    /// <c>DCTDecode</c> or <c>JPXDecode</c> payload is decodable and its bytes are still the stored stream,
+    /// because a JPEG and a JPEG 2000 codestream are formats the caller can read itself; the samples travel in
+    /// <see cref="DecodedPixels"/>. A filter the library does not decode — <c>JBIG2Decode</c>, or a name it has
+    /// never seen — leaves this <see langword="false"/> with its raw bytes returned as they are, and so does a
+    /// JPEG 2000 codestream in a form this build does not reconstruct, which the read reports with
+    /// <c>PdfWarningKind.ImageFilterVariantUnsupported</c>.
     /// </summary>
     public bool IsDecodable { get; init; } = true;
 
@@ -124,9 +128,8 @@ public sealed record PdfImageInfo
     /// <see cref="IsDecodable"/> state why: a <c>Separation</c> or <c>DeviceN</c> space carries a
     /// function rather than colours, a <c>Lab</c> space states lightness and two opponents rather than
     /// three channels, sixteen-bit samples would need a rounding decision, a palette image whose indices
-    /// run past its table disagrees with itself, and a <c>DCTDecode</c> image is the JPEG it is — a
-    /// format the caller can already read, so its <see cref="PixelFormat"/> is <see langword="null"/>
-    /// rather than a decoder being shipped for it.
+    /// run past its table disagrees with itself, and a JPEG 2000 codestream in a form the decoder does not
+    /// reconstruct is named by the warning the read raises.
     /// </para>
     /// </remarks>
     public ReadOnlyMemory<byte>? DecodedPixels { get; init; }

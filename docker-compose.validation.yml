@@ -1,0 +1,20 @@
+# A container holding the independent decoders this repository asks about, so a reading does not depend on
+# what a workstation happens to have installed. The tree is mounted read-only: the check needs to read the
+# fixtures and write nothing but its own scratch directory, and a mount that enforces that is worth having.
+#
+#   docker compose -f docker-compose.validation.yml run --rm decoders
+#
+# The image comes from Dockerfile.validation beside this file. A fixture path can be passed as an argument:
+#
+#   docker compose -f docker-compose.validation.yml run --rm decoders docs/tools/validate-jpx.py <dir>
+#
+# but that replaces the entry point's arguments, so pass the script too when you do.
+services:
+  decoders:
+    build:
+      context: .
+      dockerfile: Dockerfile.validation
+    image: sharpcorepdf-validation:latest
+    working_dir: /sharpcorepdf
+    volumes:
+      - .:/sharpcorepdf:ro

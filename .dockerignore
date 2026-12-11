@@ -1,0 +1,11 @@
+# The validation container reads the tree through a bind mount at run time, so the build context needs almost
+# nothing. Without this file the context is the whole working tree -- about 2 GB with the git objects, the
+# build output and the Stryker reports -- which the builder would copy for every rebuild.
+.git
+artifacts
+StrykerOutput
+TestResults
+**/bin
+**/obj
+**/TestResults
+docs/manual/build

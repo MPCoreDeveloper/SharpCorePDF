@@ -26,6 +26,37 @@ internal static class PdfContentFixtures
     public static byte[] JpxData { get; } = [0x00, 0x00, 0x00, 0x0C, 0x6A, 0x50, 0x20, 0x20];
 
     /// <summary>
+    /// A one page document whose only image is a real codestream, so the read model is asked about the samples
+    /// the port reconstructs rather than about a blob that merely carries the filter name.
+    /// </summary>
+    /// <param name="codestream">The JPEG 2000 payload, a JP2 file or a raw codestream.</param>
+    /// <param name="width">The width the image dictionary states.</param>
+    /// <param name="height">The height the image dictionary states.</param>
+    /// <param name="colorSpace">The colour space name the image dictionary states.</param>
+    /// <returns>The bytes of the document.</returns>
+    public static byte[] JpxImage(byte[] codestream, int width, int height, string colorSpace = "/DeviceGray")
+    {
+        var builder = new PdfBuilder();
+
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+        var page = builder.Reserve();
+        var content = builder.Reserve();
+
+        var image = builder.AddStream(
+            $"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace {colorSpace} "
+            + "/BitsPerComponent 8 /Filter /JPXDecode",
+            codestream);
+
+        builder.Set(content, Content($"q {width * 4} 0 0 {height * 4} 0 0 cm /Im1 Do Q"));
+        builder.Set(page, Page(pages, $"/Im1 {image} 0 R", content));
+        builder.Set(pages, $"<< /Type /Pages /Kids [{page} 0 R] /Count 1 /MediaBox [0 0 200 200] >>");
+        builder.Set(catalog, $"<< /Type /Catalog /Pages {pages} 0 R >>");
+
+        return builder.Build(catalog);
+    }
+
+    /// <summary>
     /// A two page document: page 1 paints a JPEG twice and a Flate image with a soft mask; page 2 paints
     /// the same Flate image, a JPX image, an image reachable only through a form, and an inline image.
     /// </summary>

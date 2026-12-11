@@ -1,10 +1,10 @@
 # 27. Reading Images and Untrusted Input
 
-> **Availability.** This chapter documents what `1.8.0` added to the read side and what `1.9.0` adds to it:
-> the image filters the reader decodes, how a colour space turns samples into a `PixelFormat`, the bounds and
-> hardening that keep a file the library did not write from reading as an instruction to allocate, and — new
-> in `1.9.0` — the JPEG 2000 framing that turns a `JPXDecode` payload from an unknown filter into a described
-> image.
+> **Availability.** This chapter documents what `1.8.0` added to the read side and what `1.9.0` and `1.10.0` add to
+> it: the image filters the reader decodes, how a colour space turns samples into a `PixelFormat`, the bounds and
+> hardening that keep a file the library did not write from reading as an instruction to allocate, the JPEG 2000
+> framing `1.9.0` added, and — new in `1.10.0` — the samples that framing now reconstructs for the reversible
+> codestream, with the forms it does not reconstruct named rather than guessed at.
 
 Chapter 8 introduced `IPdfContentReader.ReadImagesAsync` and the `DecodedPixels` a read may carry; this
 chapter is the reference for what those pixels are. Chapter 17 is the other half of the picture: the
@@ -30,7 +30,7 @@ Which filters reach pixels:
 | `RunLengthDecode` | PackBits runs, stopping at the end-of-data byte or the end of the stream | as the samples state |
 | `CCITTFaxDecode` | Group 3 (one- and two-dimensional) and Group 4 bilevel fax; `K`, `Columns`, `Rows`, `BlackIs1`, `EncodedByteAlign` and `EndOfLine` are honoured | `Gray8` |
 | `DCTDecode` | baseline and extended sequential, and progressive JPEG; a subsampled component is upsampled with libjpeg's 3:1 fancy filter | `Gray8`, `Rgb24` (YCbCr converted), `Cmyk32` (Adobe YCCK) |
-| `JPXDecode`, `JPX` | the JP2 container and the codestream main header — geometry, components, precision, wavelet, component transform — and not the samples | none (see below) |
+| `JPXDecode`, `JPX` | the reversible 5/3 codestream: the JP2 container or the main header, the tile-parts, the packets and the tier-1 bit planes below them | `Gray8`, `Rgb24`, `Cmyk32` (see below for the forms this edition does not reconstruct) |
 | `JBIG2Decode` | nothing; the payload is passed through | none |
 
 An image behind a filter the reader does not decode is not an error. `Data` still carries the stored
@@ -40,23 +40,31 @@ bytes rather than folding the two together.
 
 ### What `JPXDecode` answers today
 
-A JPEG 2000 payload is framed before any sample is decoded. The reader walks the JP2 boxes (`jP  `, `ftyp`,
-`jp2h`/`ihdr`, `jp2c`), or for a bare codestream reads the main header up to `SOT`, which gives the image and
-tile sizes, the component count with each component's precision and subsampling, the progression order, the
-layer count and the decomposition levels, whether the wavelet is the reversible 5/3 or the irreversible 9/7,
-and whether a component transform is stated.
+A JPEG 2000 payload is reconstructed, not merely framed. The reader walks the JP2 boxes (`jP  `, `ftyp`,
+`jp2h`/`ihdr`, `jp2c`) or a bare codestream's main header up to `SOT`, then decodes the tile-parts, the packets
+and the code-blocks below them, and level-shifts the result: the samples come back as `Gray8`, `Rgb24` or
+`Cmyk32`, exactly as a PNG or a JPEG's pixels do. The codestream itself stays in `Data`, so a caller that wants
+the JPEG 2000 file still has it — the same contract `DCTDecode` keeps with the JPEG.
 
-That changes exactly one answer a caller sees. A codestream that identifies itself as JPEG 2000 and is
-well-formed still comes back with `IsDecodable` false and an `ImageFilterUnsupported` warning, because the
-samples are the next slice; a codestream that identifies itself and is broken is reported with
-`ImageDataUnreadable` — damage rather than an unsupported feature, which is the distinction a caller needs
-when deciding whether to ask for the file again. A payload that is not recognisably JPEG 2000 keeps the older,
-safer answer.
+The subset this edition reconstructs is deliberately narrow, and the record says which answer a payload gets:
 
-Decoding the samples — the tier-1 and tier-2 passes, the inverse wavelets and the reversible or irreversible
-colour transform — is not claimed by this edition.
-[`docs/adr/0005-image-filter-decoders.md`](../../adr/0005-image-filter-decoders.md) records the acceptance
-criteria it will be judged by, and `docs/parity.md` row 14 states where the row stands.
+| The codestream | The answer |
+| --- | --- |
+| reversible 5/3, one resolution, one precinct per band, LRCP progression, the default code-block style, no component transform, unit subsampling, one tile-part per tile, one, three or four components | pixels, in the format the component count states |
+| outside that subset — a wavelet decomposition, precincts, another progression order, a code-block style beyond the default, a component transform, subsampled components, a second tile-part for one tile | `IsDecodable` false, no pixels, and `ImageFilterVariantUnsupported`, whose remark names the form |
+| identifies itself as JPEG 2000 and cannot be read — no tile data, a broken packet, a stream cut short | `IsDecodable` false, no pixels, and `ImageDataUnreadable`: this is damage |
+| not recognisably JPEG 2000 at all | the older, safer answer: an unsupported filter |
+
+The three warnings are the point of the split: a caller can tell "this file is damaged, ask for it again" from
+"this build does not reconstruct this form, re-encode the image or upgrade" from "this library has never heard
+of this filter", and each is a `PdfWarningKind` rather than a sentence to match on.
+
+The decoder is written here, against ISO/IEC 15444-1 Annexes B.10, C and D, with no package and no native
+library, and it is held to an independent one: reversible codestreams must decode bit-exactly against
+OpenJPEG's own `opj_decompress`, which `docs/validation.md` check 13 repeats on every push. The wavelet lifting
+steps, inverse quantization and the irreversible 9/7 path are the next slice;
+[`docs/adr/0005-image-filter-decoders.md`](../../adr/0005-image-filter-decoders.md) records the acceptance they
+will be judged by, and `docs/parity.md` row 14 states where the row stands.
 
 ## Colour spaces, and when a sample becomes a colour
 

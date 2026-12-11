@@ -1009,9 +1009,70 @@ mutates.
 
 The three other files the slice adds — `JpxMqDecoder.cs`, `JpxMqTables.cs` and `JpxContextLabels.cs` — are the
 tier-1 machinery named for `specs/006-jpx-decode/tasks.md` T011/T011b, and their definitive reading belongs
-with the passes that consume them (T012 onward). A combined run over all four was started on 2026-12-10: 411
-testable mutants, after 2,314 compile errors (the MQ table's rows are data and a mutated row breaks the
-decoder's initialisation) and 18,727 filtered out by the mutate scope. It was stopped after about fifteen
-minutes without writing a report, so the reading this release cites is the one above; `mutation.yml` covers
-the layer on its weekly run.
+with the passes that consume them (T012 onward). `JpxTier1.cs` and the two files beside it are read in the
+section below.
+
+## `JPXDecode`'s entropy layers (2026-12-11)
+
+The slice adds `Pdf/JpxTier1.cs`, `Pdf/JpxSamples.cs`, `Pdf/JpxBitReader.cs` and `Pdf/JpxTagTree.cs`, and extends
+`Pdf/JpxMqDecoder.cs` and `Pdf/JpxCodestream.cs`. Three of the four new files are read here; the fourth and the
+two edited ones are named below with the reason.
+
+**Two operational facts, because neither is free to rediscover.** A run in solution context captured per-test
+coverage and then made no progress on any mutant: every test host it starts hangs at exit until Stryker's
+sixty-second window closes, which the log states once per run (`Test run timed out while capturing per-test
+coverage … marking as Dubious`). The same pattern stopped the `1.9.0` record's attempt at this machinery. What
+does finish is `--coverage-analysis off`, passed through a temporary copy of the configuration with that one key
+changed, in project mode — and project mode refuses `--test-project` while `SharpCorePDF.slnx` is visible, so the
+solution file has to be held aside for the run and put back after it. With that setting every mutant runs the
+whole suite instead of its covering tests, about six seconds each, and *which* mutants survive is unchanged.
+
+| File | Score | Killed | Survived | No coverage | Mutants |
+| --- | --- | --- | --- | --- | --- |
+| `Pdf/JpxTagTree.cs` | **100.00%** | 69 | 0 | 0 | 81 |
+| `Pdf/JpxTier1.cs` | **100.00%** | 267 | 0 | 0 | 314 |
+| `Pdf/JpxBitReader.cs` | **100.00%** | 34 | 0 | 0 | 42 |
+
+**No survivor in any of the three, so there is nothing to explain.** The 11, 39 and 8 mutants that took part in
+neither half are `Ignored` (outside what `Standard` mutates) or `CompileError` (a mutant a loop header or an
+`init` cannot be built from); they measure the filter and the compiler, not the suite.
+
+That a decoder reaches 100% is the fixture comparison's doing rather than a surprise: `JpxSamplesTests` holds the
+four reversible OpenJPEG fixtures against Pillow's committed pixels byte for byte, so a mutation anywhere in the
+bit-plane passes, the tag tree or the bit reader changes a decoded sample. A pass order, a context label or a
+`0xFF` rule that were *nearly* right would not survive that test, which is the property the slice was built for.
+
+`Pdf/JpxSamples.cs` holds 421 testable mutants and is **not** read here: at the rate this workstation manages it
+is a forty-five-minute run of its own, and the packet walk is pinned by the same fixture comparison.
+`Pdf/JpxMqDecoder.cs` is the same story in miniature — two entry points and three statements — and
+`Pdf/JpxCodestream.cs` already carries a 100.00% reading from 2026-12-10 above.
+
+## The JPEG 2000 route through the read model (1.10.0, 2026-12-11)
+
+The slice adds one enum member and changes three files under `src/`: `Pdf/JpxSamples.cs` (the outcome, the sample
+budget, the subset check and the interleaving), `Pdf/PdfImageFilters.cs` (the branch that reports what became of a
+payload) and `PdfPageContentReader.Images.cs` (the read model that carries the samples). `JpxSamples.cs` was the
+gap this record named one line above, and it is closed here.
+
+Same method as the record above — project mode, the solution file held aside, `--coverage-analysis off` through a
+temporary copy of the configuration:
+
+| File | Score | Killed | Survived | No coverage | Mutants |
+| --- | --- | --- | --- | --- | --- |
+| `Pdf/JpxSamples.cs` | **100.00%** | 403 | 0 | 0 | 472 |
+
+**No survivor, so there is nothing to explain.** The 56 ignored mutants sit outside what `Standard` mutates and the
+13 compile errors are mutants an array initialiser or a `stackalloc` cannot be built from; neither takes part in
+either half of the score. The run took 38 minutes for those 403 mutants, about 5.8 seconds each — the figure the
+paragraph after next leans on.
+
+That the file scores 100% is the fixture comparison's doing again: `JpxSamplesTests` holds the four reversible
+fixtures against the pixels committed beside them, and `PdfContentReaderTests` (the `Jpx` partial) asserts the same
+samples through `PdfImageInfo`, so a mutation in the budget check, the subset check, the interleave or the variant
+classification changes an answer a test states rather than a line that merely runs.
+
+`Pdf/PdfImageFilters.cs` and `PdfPageContentReader.Images.cs` are **not** read here. At the rate measured above a
+reading of both is a multi-hour run; their new branches — the four outcomes, the interleave fallback and the variant
+warning — are covered by the seven tests in `PdfContentReaderTests.Jpx`, and `mutation.yml` reads the layer on its
+weekly run. The gap is named rather than hidden.
 

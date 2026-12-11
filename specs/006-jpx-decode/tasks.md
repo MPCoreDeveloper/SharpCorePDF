@@ -3,11 +3,13 @@
 **Feature**: `006-jpx-decode` | **Plan**: [plan.md](./plan.md) | **Spec**: [spec.md](./spec.md)
 
 **Tests**: required. Constitution IV and the spec make a test that fails on revert part of every behaviour
-change. Phase A's tests are runnable here; Phase B's tests need the committed fixtures and `opj_decompress`
-that are named with them and are **not** runnable in this environment.
+change. Phase A's tests are runnable here; Phase B's comparison runs against the committed fixtures and the
+pixels Pillow's OpenJPEG decode produced for them, because `opj_decompress` is not installed in this
+environment.
 
-**Split**: Phase A (framing and recognition) is delivered by this increment. Phase B (sample reconstruction) is
-open and unclaimed — a task is checked only when its evidence exists.
+**Split**: Phase A (framing and recognition) is delivered. Phase B's entropy layers (tier-1 and tier-2) are
+delivered and pinned bit-exactly; its wavelet, its inverse quantization and its routing into the reader are
+still open — a task is checked only when its evidence exists.
 
 ## Phase A — framing and recognition (delivered)
 
@@ -36,7 +38,7 @@ open and unclaimed — a task is checked only when its evidence exists.
 - [x] **T009** Build and tests: `dotnet build .\SharpCorePDF.slnx -c Release` zero warnings on both legs, and
   the new tests green on both legs.
 
-## Phase B — sample reconstruction (open, not delivered)
+## Phase B — sample reconstruction (tier-1 and tier-2 delivered, the wavelet and routing open)
 
 - [x] **T010** `tests/SharpCorePDF.Tests/Assets/jpx/` — five fixtures written by OpenJPEG through Pillow
   13.0.0 (grayscale, RGB, lossy, tiled, raw J2K) with the pixels Pillow decodes from each committed beside
@@ -49,18 +51,40 @@ open and unclaimed — a task is checked only when its evidence exists.
 - [x] **T011b** `src/SharpCorePDF.Infrastructure/Pdf/JpxContextLabels.cs` — the Annex D context labels
   (zero coding, sign, magnitude refinement and sign prediction), ported from OpenJPEG's
   `t1_generate_luts.c`/`t1.c` and pinned by `JpxContextLabelsTests` (46 cases). Consumed by the T012 passes.
-- [ ] **T012** same file — tier-1 passes (significance propagation, magnitude refinement, cleanup, run-length;
-  port `t1.c`), pinned against the same fixture.
-- [ ] **T013** same file — tier-2 packet parsing and code-block tag trees (port the header and tag-tree code
-  in `t2.c`).
+- [x] **T012** `src/SharpCorePDF.Infrastructure/Pdf/JpxTier1.cs` — the significance-propagation, magnitude-refinement
+  and cleanup passes of Annex D, the vertical-stripe scan and the run-length mode, reconstructed in the doubled
+  domain the coder works in. Pinned by `JpxSamplesTests`: the four reversible fixtures decode **bit-exactly** to
+  the committed `*.expected.bin`, which is stricter than the ±2 levels ADR-005 asks of a reversible path.
+  `JpxTier1Tests` pins the boundary: a code-block style beyond the default, a geometry outside the accepted range
+  and no passes at all. Two facts the first attempt got wrong are recorded in ADR-005 — the doubled domain, and
+  that the aggregation bit needs an empty *neighbourhood* and not merely an empty group of four.
+- [x] **T013** `JpxBitReader.cs`, `JpxTagTree.cs` and `JpxSamples.cs` — Annex B.10.2's bit reader (the seven bits a
+  `0xFF` leaves its follower, the header alignment, the artificial end), the inclusion and zero-bit-plane tag trees,
+  and the walk from the tile-parts through the packets to the code-blocks, with the level shift at the end.
+  Multi-layer packets accumulate. `JpxCodestream` answers a `JpxLayout` for it, so one parser still reads the
+  framing. Pinned by the same fixture comparison, by `JpxBitReaderTests` and `JpxTagTreeTests`, and by the refusals
+  `JpxSamplesTests` states (the lossy fixture, a truncated payload, and a coding style that states otherwise).
+  `docs/tools/validate-jpx.py` reads the same five fixtures back with **`opj_decompress`** — inside
+  `docker-compose.validation.yml`, because a Windows workstation has no such command — and every one agrees
+  exactly, so the acceptance ADR-005 names is now measured with the tool it names, on every push.
+- [ ] **T013b** the variants this slice refuses, each with a fixture and a reading: a wavelet decomposition
+  (`DecompositionLevels > 0`), precinct subdivision, a progression order other than LRCP, a code-block style other
+  than the default (bypass, reset, termination, vertical-causal, segmentation symbol), more than one tile-part per
+  tile, and a non-unit subsampling or tile origin.
 - [ ] **T014** same file — inverse quantization and inverse 5/3 lifting (port `dwt.c`); bit-exact against the
   reference on the reversible fixtures.
 - [ ] **T015** same file — inverse 9/7 lifting (port `dwt.c`); within two levels against the reference on the
   irreversible fixtures.
 - [ ] **T016** same file — inverse RCT/ICT when `COD` states a component transform.
-- [ ] **T017** `src/SharpCorePDF.Infrastructure/Pdf/ImagePixels.cs` — route decoded JPX samples into
-  `Gray8`/`Rgb24`/`Cmyk32` under the inline and `MaxDecodedStreamBytes` budgets.
-- [ ] **T018** tests — grayscale, RGB, four-component, tiled, truncated-refusal and budget cases, each reading
-  the produced document back through `PdfDocumentReader`.
-- [ ] **T019** `docs/parity.md` row 14 — move the pixel claim to Evidenced with the test names and the
-  `opj_decompress` run; `CHANGELOG.md` entry; scoped Stryker run over `PdfFilters.Jpx.cs` with survivors read.
+- [x] **T017** `src/SharpCorePDF.Infrastructure/PdfImageFilters.cs` + `PdfPageContentReader.Images.cs` — the decoded
+  samples are interleaved by `JpxSamples.Interleave` and reach `PdfImageInfo.DecodedPixels`/`PixelFormat` under
+  the inline budget, with `Data` still the stored codestream. The same slice adds
+  `PdfWarningKind.ImageFilterVariantUnsupported` so a codestream outside the ported subset is a different answer
+  from damage and from an unknown filter.
+- [x] **T018** `tests/SharpCorePDF.Tests/PdfContentReaderTests.Jpx.cs` — grayscale, raw codestream, RGB and tiled
+  documents are opened through `PdfDocumentReader` and the samples compared with the pixels committed beside each
+  fixture; the variant, truncated and budget cases assert the warning each produces and that no pixels are claimed.
+  `JpxSamplesTests` gained the budget and outcome assertions.
+- [x] **T019** `docs/parity.md` row 14 states the pixel claim with the test names and the `opj_decompress` reading,
+  `CHANGELOG.md` carries `[1.10.0]`, the manual's chapters 8 and 27 describe the subset, and the scoped Stryker run
+  over the touched files is recorded in `docs/mutation-testing.md`.

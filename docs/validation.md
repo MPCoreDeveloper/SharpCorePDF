@@ -25,11 +25,24 @@ weekly and checks what it reads: fuzzing, public corpora, and the PDF/A conversi
 | 10 | Every revision of an incremental update stands alone, `/ID[0]` survives, and an update only appends what changed | qpdf; the library's own reader | `validate-incremental.py`; `PdfIncrementalInvariantTests` | `validation.yml`; test suite |
 | 11 | The PDF/A-4 documents are read by a second and a third implementation too | PDFBox (parse) and Ghostscript (rewrite) | `validate-pdfa-cross.py --profile 4` | `compliance.yml` |
 | 12 | Documents nobody here wrote are read, or refused with a `PdfException`, never broken on | the probe, one process per file, under a time and a managed-heap limit | `corpus-robustness.py` | `robustness.yml` (veraPDF and pdf.js corpora); `validation.yml` (four synthesized hostile documents) |
+| 13 | Every committed JPEG 2000 fixture still decodes to the pixels committed beside it | OpenJPEG's own `opj_decompress`, or Pillow's OpenJPEG build when it is absent | `validate-jpx.py` | `validation.yml` |
+
+Check 13 is the acceptance ADR-005 states for the `JPXDecode` slice, run against the fixtures rather than
+against output this repository wrote. It prefers `opj_decompress` and says so when Pillow's build stands in;
+`--require-openjpeg` (or `VALIDATION_REQUIRE_OPENJPEG=1`) makes the absence of the real tool a failure, and
+`validation.yml` passes the flag. **What it does not see:** with `opj_decompress` it is a reading by a decoder
+that shares no code with SharpCorePDF, but its reference pixels were produced by Pillow's build of the same
+library, so the two are one implementation in two wrappers — an error *inside* OpenJPEG would agree with itself.
+The check catches a damaged or replaced fixture, and it does not exercise this library's decoder at all; that is
+`JpxSamplesTests`. A fixture set that is empty is a failure, and so is a codestream the script's table does not
+name.
 
 Every external input is pinned: the Python validators in
 [`tools/validation-requirements.txt`](tools/validation-requirements.txt), pdfjs-dist and the libFuzzer driver
 (by tag and SHA-256) in the workflows, SharpFuzz in `.config/dotnet-tools.json`, the veraPDF corpus and the
-pdf.js corpus by commit, veraPDF by version.
+pdf.js corpus by commit, veraPDF by version. `opj_decompress` is the one exception and it is stated rather than
+hidden: it is the runner's `libopenjp2-tools`, whose version its log prints, and a workstation can run the same
+reading in the pinned container `Dockerfile.validation` (see below).
 
 ## The validation corpus
 
@@ -64,11 +77,19 @@ python docs/tools/render-compare.py --exclude protected.pdf $env:TEMP\SharpCoreP
 npm install --prefix $env:TEMP\pdfjs pdfjs-dist@6.4.299
 node docs/tools/validate-encryption-pdfjs.mjs $env:TEMP\corpus $env:TEMP\pdfjs\node_modules\pdfjs-dist\legacy\build\pdf.mjs
 
+# The committed JPEG 2000 fixtures, read back by OpenJPEG's own command, in a container that holds it
+docker compose -f docker-compose.validation.yml run --rm decoders
+
 # One document, every read use case, then a merge and an edit read back: 0 read, 2 refused, 3 engine fault
 dotnet run --project .\tools\SharpCorePDF.Validation -c Release -- probe <file.pdf>
 python docs/tools/corpus-robustness.py --synthesize $env:TEMP\hostile
 python docs/tools/corpus-robustness.py --probe .\tools\SharpCorePDF.Validation\bin\Release\net11.0\SharpCorePDF.Validation.dll <dir>
 ```
+
+`docker-compose.validation.yml` exists because the JPEG 2000 reading is the one check whose tool a Windows
+workstation does not usually have: the container installs `opj_decompress` and `jbig2dec` and mounts the tree
+read-only, so nothing is installed on the host. Without it, `python docs/tools/validate-jpx.py` decodes with
+Pillow's OpenJPEG build and prints that it did; `--require-openjpeg` refuses to take that quieter reading.
 
 Fuzzing needs Linux: `robustness.yml` shows the whole sequence (publish twice, instrument the engine with
 `dotnet sharpfuzz`, run `libfuzzer-dotnet` with `SCPDF_FUZZ_TARGET` naming the target). An input libFuzzer
@@ -202,6 +223,11 @@ A check that never fails proves nothing, so each was shown to fail on purpose be
   change to a page has to redeclare the page or the tree that points at it.
 - **Robustness.** The four synthesized documents each produce the outcome named above, and a file listed as
   known that is read cleanly fails the run.
+- **JPEG 2000 fixtures.** Removing one `*.expected.bin` fails with "`… is missing, so there is no reading to
+  compare with`"; flipping one byte of another reports "1 differ, worst 1 level(s)" and is refused as above the
+  0 a reversible fixture allows; an empty folder fails with "holds no codestream, so nothing was asked"; and
+  `--require-openjpeg` on a machine without the tool refuses to fall back. All four were run before the check
+  was trusted.
 - **Fuzzing.** The JPEG selector input reproduces on the instrumented build through SharpFuzz's single-run
   path (`SCPDF_FUZZ_TARGET=dct dotnet SharpCorePDF.Validation.dll <file>`), with the stack ending in
   `JpegDecoder.DecodeBlock`; the seeds of `document`, `dct` and `ccitt` run clean.

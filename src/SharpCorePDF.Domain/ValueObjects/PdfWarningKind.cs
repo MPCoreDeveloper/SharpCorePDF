@@ -418,4 +418,14 @@ public enum PdfWarningKind
     /// What was read before the limit is reported.
     /// </summary>
     FormPaintLimitExceeded,
+
+    /// <summary>
+    /// An image states a filter this library decodes, in a form of it this build does not reconstruct yet. A
+    /// JPEG 2000 image is the case that exists today: the codestream is readable and its geometry is known, but
+    /// it uses a wavelet decomposition, precincts, a progression order other than LRCP, a code-block style
+    /// beyond the default, a component transform, subsampled components or a second tile-part for one tile, so
+    /// it stays a payload. The remark names the form; <see cref="ReadModels.PdfImageInfo.IsDecodable"/> is
+    /// cleared, and the image is not damaged.
+    /// </summary>
+    ImageFilterVariantUnsupported,
 }
