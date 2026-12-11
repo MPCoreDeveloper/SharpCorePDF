@@ -18,6 +18,12 @@ feed ever served.
 contents of the layers, and the entry below is written against the published `preview.1` rather than
 against an empty feed.
 
+**`1.9.0` was prepared, cut in `CHANGELOG.md` and tagged, and it was never pushed.** The tag `v1.9.0` was
+created on 2026-12-10 and stayed local, and `publish.yml` runs on a tag push or on a manual dispatch, so
+nothing ran for it and the feed stayed at `1.8.0`. The entry below is kept because the change it describes
+is real and it is what the tree held that day; the content reaches the feed inside `1.10.0`, which is the
+version that was published on 2026-12-11.
+
 ## [Unreleased]
 
 ## [1.10.0] - 2026-12-11

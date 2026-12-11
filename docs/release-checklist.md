@@ -11,12 +11,14 @@ Story and epic numbers below come from the project's internal plan, which is not
 one of them is described where it is cited — "the story that narrows the shipped leg", "the changelog and
 symbols story" — so the gate reads without it, and nothing here depends on a document a reader cannot open.
 
-## Where the repository stands, 2026-10-17
+## Where the repository stands, 2026-12-11
 
-The table below is the `1.0.0` baseline, kept as it was written. `1.8.0` is the last version on nuget.org,
-published on 2026-11-28. `1.9.0` is prepared and tagged locally; its gates are in the
-[`G1–G9 at 1.9.0`](#g1g9-at-190-prepared-2026-12-10) section below, and the sections between record how
-`1.8.0` reached the feed rather than what the tree holds now.
+The table below is the `1.0.0` baseline, kept as it was written. **`1.10.0` is the newest version on
+nuget.org, pushed on 2026-12-11** (run `48779203123`, tag `v1.10.0` on `1a9b89e`). `1.9.0` never reached
+the feed: its tag was created locally on 2026-12-10 and never pushed, and `publish.yml` runs on a tag push
+or on a manual dispatch, so nothing ran for it — everything it held ships inside `1.10.0`. The sections
+below record how each version reached the feed rather than what the tree holds now; the
+[`G1–G9 at 1.10.0`](#g1g9-at-1100-cut-and-published-2026-12-11) section is the current one.
 
 | Fact | State |
 | --- | --- |
@@ -676,7 +678,7 @@ What the security and robustness pass changed in the read path is in `docs/valid
 scorecard's row 14 now reads that `RunLengthDecode`, `CCITTFaxDecode` and `DCTDecode` yield pixels while
 `JPXDecode` and `JBIG2Decode` remain pass-through.
 
-## G1–G9 at `1.10.0` (prepared, 2026-12-11)
+## G1–G9 at `1.10.0` (cut and published, 2026-12-11)
 
 This version finishes the JPEG 2000 slice `1.9.0` opened: the samples the framing described are now reconstructed
 and handed back — for the reversible codestream this build ports — through the same `DecodedPixels`/`PixelFormat`
@@ -693,10 +695,15 @@ shape.
 | G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.10.0] - 2026-12-11` — the pixels, the new warning kind, the changed damage classification and the known limits — and `PackageReleaseNotes` in `src/Directory.Build.props` carries the same summary onto all five package pages |
 | G4 — symbols and reproducible binaries | **Yes, mechanism unchanged since 2026-11-14** | five `.nupkg`, four `.snupkg`; the `reproducible` CI job packs the same commit twice and compares every entry; code signing is still not done |
 | G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the policy and the secret live on nuget.org and in the repository settings; `1.10.0` needs no new subject |
-| G6 — a dry run on the commit to be tagged | **Not run** | the owner's step, after `ci.yml` finishes on the commit the tag will point at |
-| G7 — the tag equals `<Version>` | **`<Version>` is `1.10.0`; no tag yet** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.10.0` / `1.10.0.0`; the tag is cut after the gate is read for the commit it names (G9) |
-| G8 — the packages reach the feed | **Not yet** | the tag push runs `publish.yml`; until it has, the two statements about what is *on* the feed — this file's opening table and the line in `docs/cloud-savings.md` — still read `1.9.0`, because a version on a page is a fact about the feed and not about the tree |
+| G6 — a dry run on the commit to be tagged | **Yes, 2026-12-11 — `publish: false`, run `48778816538`** | dispatched on `main` at `1a9b89e`, the commit whose analysis is the newest on `main`; sonar-gate, build, both test legs, pack and the package check all `success`, and the local-feed handshake pushed all five `.nupkg` into the runner's feed, with the two nuget.org push steps correctly `skipped` |
+| G7 — the tag equals `<Version>` | **Yes — `v1.10.0` on `1a9b89e`, `<Version>` 1.10.0** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.10.0` / `1.10.0.0`; the tag is annotated, its message is `SharpCorePDF 1.10.0`, it was pushed on 2026-12-11, and `publish.yml` re-checks the match against `<Version>` before it packs anything |
+| G8 — the packages reach the feed | **Yes, 2026-12-11 — run `48779203123` pushed all five, and an install from the feed works** | five `PUT …/api/v2/package` answered `201 Created` and "Your package was pushed", one per id at `1.10.0`, and four `PUT …/api/v2/symbolpackage` answered the same for the `.snupkg` set; the `v3-flatcontainer` indexes then read `1.10.0` for every id, one id at a time over about ten minutes, which is NuGet validating a package after accepting it. A clean `net11.0` console app that referenced `SharpCorePDF 1.10.0` restored from the feed and ran: `PdfDocumentBuilder` wrote a 940-byte `%PDF-1.7` A4 page, `IPdfInspector` read it back as 1 page with 0 warnings, the assembly reported `1.10.0.0`, and `Enum.IsDefined(PdfWarningKind.ImageFilterVariantUnsupported)` answered `True` — so the new surface is in the package and not only in the tree |
 | G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release --no-incremental` → 0 warnings, 0 errors; `dotnet test` **1,530 passed, 0 failed, 0 skipped** on each of `net11.0` and `net10.0`; a scoped Stryker run over `Pdf/JpxSamples.cs` scored **100.00 %** (403 killed, 0 survived — `docs/mutation-testing.md`); `docs/tools/validate-jpx.py --require-openjpeg` decodes the five committed fixtures with OpenJPEG's own command and every one agrees exactly (`docs/validation.md` check 13); the Windows AOT publish is 0 warnings and `--expect-aot` prints `aot=True pages=2 chars=26 bytes=1349`, `AOT smoke: ok`, exit 0; the examples app runs all 22 examples and exits 0 |
+
+**Published 2026-12-11.** Tag `v1.10.0` on `1a9b89e`; `publish.yml` run `48779203123` pushed all five
+`.nupkg` and four `.snupkg` (`201 Created`, "Your package was pushed"), and the five `v3-flatcontainer`
+indexes read `1.10.0`. It supersedes `1.9.0`, which was tagged locally on 2026-12-10 and never pushed, so
+the JPX framing `1.9.0` described reaches the feed inside this version and no `1.9.0` package exists.
 
 The manual is the `1.10.0` edition: `docs/SharpCorePDF-Manual-1.10.0.pdf`, 28 chapters, 130 pages, 244 bookmarks,
 built by `tools/SharpCorePDF.Manual` from the same sources (`check: ok`). Chapter 8's table separates the two
@@ -704,9 +711,10 @@ JPEG 2000 answers without pixels from the rest, chapter 27's "What `JPXDecode` a
 the three warnings, and the preface records `1.10.0`.
 
 Every document that names the current release moved with it: the README's capability sentence, manual link and
-test count, and `docs/README.md`'s edition line. Two statements deliberately did not move, because they are about
-the feed rather than the tree — the opening table above and `docs/cloud-savings.md`; both read `1.10.0` once
-`publish.yml` has pushed it.
+test count, and `docs/README.md`'s edition line. The two statements that are about the feed rather than the tree
+did not move with the tree and were updated once the push had happened — `docs/cloud-savings.md`'s licence
+paragraph and the README's badge note — because a version on a page is a fact about the feed. The opening table
+above is the `1.0.0` baseline and stays as it was written.
 
 What is deliberately not in this version, and is tracked rather than implied:
 
@@ -734,7 +742,7 @@ framework on .NET 11 and does not on .NET 10.
 | G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the policy and the secret live on nuget.org and in the repository settings; `1.9.0` needs no new subject |
 | G6 — a dry run on the commit to be tagged | **Not run** | the owner's step, after `ci.yml` and `compliance.yml` finish on the commit the tag points at |
 | G7 — the tag equals `<Version>` | **Yes, locally** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.9.0` / `1.9.0.0`, and `v1.9.0` is tagged on the release commit; pushing it is the owner's step |
-| G8 — the packages reach the feed | **Not yet** | the tag push runs `publish.yml`; the five `PUT …/api/v2/package` answers are the evidence, and they do not exist until it runs |
+| G8 — the packages reach the feed | **Never — the tag stayed local** | the tag push was the owner's step and it did not happen, so `publish.yml` never ran for `1.9.0`, no `PUT …/api/v2/package` exists, and the feed stayed at `1.8.0`. The tree's content, the JPX framing included, reached the feed inside `1.10.0` on 2026-12-11 |
 | G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release --no-incremental` → 0 warnings, 0 errors; `dotnet test` **1,494 passed, 0 failed, 0 skipped** on each leg, run twice per leg and a fifth time under `dotnet-coverage collect` in the shape `ci.yml` uses; a scoped Stryker run over `Pdf/JpxCodestream.cs` scored **100.00%** (120 killed, 0 survived, 93 timeouts — `docs/mutation-testing.md`); `docs/tools/verify-reproducible.ps1` reports `5 package(s), 4 symbol package(s), every entry identical`; the Windows AOT publish is 0 warnings and `expect-aot` prints `aot=True pages=2 chars=26 bytes=1348`, `AOT smoke: ok`, exit 0; the examples app runs all 22 examples and exits 0 |
 
 The manual is the `1.9.0` edition: `docs/SharpCorePDF-Manual-1.9.0.pdf`, 28 chapters, 130 pages, 244
