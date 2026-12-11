@@ -14,9 +14,15 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends libopenjp2-tools jbig2dec \
     && rm -rf /var/lib/apt/lists/*
 
-# The same pin the rest of the harness uses (docs/tools/validation-requirements.txt), so a reading inside the
-# container and one outside it compare the fixtures with the same Pillow.
-RUN pip install --no-cache-dir pillow==13.0.0
+# A wheel and nothing else, so no package can run an install-time script in this image: every dependency the
+# check needs is published as a wheel for this interpreter, and a missing one fails the build rather than
+# executing code from a source distribution.
+RUN pip install --no-cache-dir --no-compile --only-binary :all: pillow==13.0.0
+
+# The check reads the tree through a read-only mount and writes only its own scratch directory under /tmp, so
+# it needs no privileges and none are given: the image runs as an unprivileged user.
+RUN useradd --create-home --shell /usr/sbin/nologin decoders
+USER decoders
 
 WORKDIR /sharpcorepdf
 

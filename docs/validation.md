@@ -87,9 +87,10 @@ python docs/tools/corpus-robustness.py --probe .\tools\SharpCorePDF.Validation\b
 ```
 
 `docker-compose.validation.yml` exists because the JPEG 2000 reading is the one check whose tool a Windows
-workstation does not usually have: the container installs `opj_decompress` and `jbig2dec` and mounts the tree
-read-only, so nothing is installed on the host. Without it, `python docs/tools/validate-jpx.py` decodes with
-Pillow's OpenJPEG build and prints that it did; `--require-openjpeg` refuses to take that quieter reading.
+workstation does not usually have: the container installs `opj_decompress` and `jbig2dec`, mounts the tree
+read-only and runs as an unprivileged user, so nothing is installed on the host and nothing in it needs to be
+root. Without it, `python docs/tools/validate-jpx.py` decodes with Pillow's OpenJPEG build and prints that it
+did; `--require-openjpeg` refuses to take that quieter reading.
 
 Fuzzing needs Linux: `robustness.yml` shows the whole sequence (publish twice, instrument the engine with
 `dotnet sharpfuzz`, run `libfuzzer-dotnet` with `SCPDF_FUZZ_TARGET` naming the target). An input libFuzzer
