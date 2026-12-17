@@ -58,8 +58,16 @@ updates:
 
   # The workflows pin their actions (NuGet/login is pinned to a commit), and a pinned action is exactly the
   # kind of dependency that goes stale quietly.
+  #
+  # Every step of a CodeQL workflow has to run the same github/codeql-action version. Bumped on their own,
+  # `init` and `analyze` each fail the other's run with "Loaded a configuration file for version X, but
+  # running version Y" (PRs #49 and #50), so the pair is grouped into one pull request.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    groups:
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
