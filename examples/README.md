@@ -188,7 +188,7 @@ three workbooks — a table download, a registration export and a demo export of
 spec.
 
 The removal path's prototype is [`SharpCorePDF.XlsxOpenXmlPrototype`](SharpCorePDF.XlsxOpenXmlPrototype): the
-same three workbooks written with `DocumentFormat.OpenXml` 3.1.1, using SharpCorePDF only for the column-width
+same three workbooks written with `DocumentFormat.OpenXml` 3.5.1, using SharpCorePDF only for the column-width
 measurements and referencing no ClosedXML or SixLabors.
 
 ```powershell

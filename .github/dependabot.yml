@@ -5,20 +5,25 @@
 # file only schedules routine version updates. The distinction is worth knowing before assuming the box is
 # ticked: an alert can fire without this file, and this file can open a pull request without an alert.
 #
-# One entry per directory rather than one for "/": the repository's solution is SharpCorePDF.slnx, and
-# Dependabot's NuGet updater looks for a .sln or a project file in the directory it is pointed at. It does
-# not discover the projects from the .slnx, so a single "/" entry finds no manifest and reports nothing to
-# update.
+# Each NuGet entry names the directory that holds the project file itself. Dependabot's NuGet updater looks
+# only at the directory it is pointed at (it does not descend into subdirectories), and the repository's only
+# solution is SharpCorePDF.slnx, which it does not read: the runs of 2026-12-17 on "/src", "/tests" and
+# "/examples" discovered ../.config/dotnet-tools.json and ../global.json and no project at all, which is why
+# DocumentFormat.OpenXml sat at 3.1.1 without a pull request. A directory that holds a .csproj is what makes
+# an entry find its manifest.
+#
+# The analyzer packages in src/Directory.Build.props are not a manifest Dependabot reads; their version is
+# moved by hand (CHANGELOG.md [1.9.0] records the last move).
 #
 # The groups keep a routine Microsoft.Extensions.* bump to one pull request instead of one per package,
 # because those move together and are tested together.
-# https://docs.github.com/code-security/dependabot/dependabot-options-reference
+# https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
 
 version: 2
 
 updates:
   - package-ecosystem: "nuget"
-    directory: "/src"
+    directory: "/src/SharpCorePDF.DependencyInjection"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -26,32 +31,64 @@ updates:
       microsoft-extensions:
         patterns:
           - "Microsoft.Extensions.*"
-      analyzers:
-        patterns:
-          - "Microsoft.CodeAnalysis.*"
 
   - package-ecosystem: "nuget"
-    directory: "/tests"
+    directory: "/tests/SharpCorePDF.Tests"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
     groups:
+      microsoft-extensions:
+        patterns:
+          - "Microsoft.Extensions.*"
       xunit:
         patterns:
           - "xunit*"
           - "Microsoft.Testing.*"
-      analyzers:
-        patterns:
-          - "Microsoft.CodeAnalysis.*"
 
   - package-ecosystem: "nuget"
-    directory: "/examples"
+    directory: "/examples/SharpCorePDF.Examples"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    groups:
+      microsoft-extensions:
+        patterns:
+          - "Microsoft.Extensions.*"
+
+  - package-ecosystem: "nuget"
+    directory: "/examples/SharpCorePDF.AotSmoke"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    groups:
+      microsoft-extensions:
+        patterns:
+          - "Microsoft.Extensions.*"
+
+  - package-ecosystem: "nuget"
+    directory: "/examples/SharpCorePDF.XlsxFontAdapter"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 3
 
   - package-ecosystem: "nuget"
-    directory: "/tools"
+    directory: "/examples/SharpCorePDF.XlsxOpenXmlPrototype"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: "nuget"
+    directory: "/tools/SharpCorePDF.Validation"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+
+  # Deliberately outside SharpCorePDF.slnx (benchmarks/README.md), but its comparison subjects are pinned
+  # versions all the same, and a pinned version nobody watches goes stale quietly. The pull request is the
+  # check: ci.yml does not build this solution, so build it locally before merging a bump.
+  - package-ecosystem: "nuget"
+    directory: "/benchmarks/SharpCorePDF.Competitive"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 3

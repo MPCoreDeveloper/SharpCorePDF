@@ -8,7 +8,12 @@ Pinned comparison subjects:
 | Package | Version | Upstream licence | Use here |
 | --- | --- | --- | --- |
 | PdfPig | 0.1.16 | Apache-2.0, with upstream attribution in its licence file | Independent adapter invoked on shared fixtures |
-| PDFsharp | 6.5.0 | AGPL-3.0-or-later or a commercial licence from empira | Independent adapter invoked on shared fixtures |
+| PDFsharp | 6.5.1 | AGPL-3.0-or-later or a commercial licence from empira | Independent adapter invoked on shared fixtures |
+
+PDFsharp 6.5.1 also brings `empira.License` 7.0.0 as a transitive package: empira's own closed-source
+support package (its `LICENSE.md` states only "Copyright empira Software GmbH") that carries the
+`PdfSharpLicense` API the adapter selects the AGPL option with. It restores with PDFsharp and is subject
+to empira's terms, not to SharpCorePDF's MIT licence.
 
 The adapters contain original glue code written against public APIs. No PdfPig or PDFsharp implementation
 code is copied into SharpCorePDF. The packages are restored from nuget.org and remain subject to their own

@@ -20,7 +20,7 @@ Pinned subjects for the current methodology:
 | --- | --- | --- |
 | SharpCorePDF | repository commit under test | product under measurement |
 | PdfPig | NuGet `0.1.16` | reading and layout comparison; limited creation/merge |
-| PDFsharp | NuGet `6.5.0` | creation and merge comparison; no text-extraction adapter |
+| PDFsharp | NuGet `6.5.1` | creation and merge comparison; no text-extraction adapter |
 
 ## How to run
 
