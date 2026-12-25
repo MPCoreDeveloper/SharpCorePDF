@@ -52,6 +52,12 @@ internal static partial class PdfARequirements
             unsatisfied.Add($"{where} states a halftone phase (/HTP), which {profileName} forbids.");
         }
 
+        if (profile == PdfAProfile.PdfA4 && state.ContainsKey("HTO"))
+        {
+            // Part 4's 6.2.5-3: a halftone origin names a device position the archive does not carry over.
+            unsatisfied.Add($"{where} states a halftone origin (/HTO), which PDF/A-4 forbids.");
+        }
+
         if (state.ContainsKey("TR"))
         {
             unsatisfied.Add($"{where} states a transfer function (/TR), which {profileName} forbids.");

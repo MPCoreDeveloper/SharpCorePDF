@@ -19,6 +19,25 @@ internal sealed class PdfContentOperation
 
     /// <summary>Gets the bytes of an inline image, as the content stream holds them.</summary>
     public ReadOnlyMemory<byte> InlineData { get; init; }
+
+    /// <summary>Gets the numeric operands that were written as reals, with a fractional part.</summary>
+    /// <remarks>
+    /// ISO 19005-1 6.1.12 bounds a real at ±32767 but leaves an integer its 32-bit range, so the two have to
+    /// be told apart: the corpus carries a page that scales by <c>60000.0</c>, which a scan that reads every
+    /// number as a double cannot see.
+    /// </remarks>
+    public List<double> Reals { get; } = [];
+
+    /// <summary>Gets the length in bytes of the longest string operand the operator states.</summary>
+    public int LongestString { get; set; }
+
+    /// <summary>Gets or sets a value stating whether a hexadecimal string operand a profile forbids was stated.</summary>
+    /// <remarks>
+    /// ISO 19005-1 6.1.6-1/-2 and ISO 19005-2 6.1.6-1/-2 require a hexadecimal string to state an even number
+    /// of hexadecimal digits. A content stream is read as bytes, so a string written with an odd count or with
+    /// a character outside the range never reaches a scan of the file.
+    /// </remarks>
+    public bool HasMalformedHexString { get; set; }
 }
 
 /// <summary>
@@ -65,6 +84,9 @@ internal static class PdfContentScanner
         var index = 0;
         var numbers = new List<double>();
         var names = new List<string>();
+        var reals = new List<double>();
+        var longestString = 0;
+        var malformedHex = false;
 
         while (index < data.Length)
         {
@@ -84,7 +106,7 @@ internal static class PdfContentScanner
                     continue;
 
                 case (byte)'(':
-                    SkipLiteralString(data, ref index);
+                    longestString = Math.Max(longestString, SkipLiteralString(data, ref index));
                     continue;
 
                 case (byte)'<':
@@ -94,7 +116,9 @@ internal static class PdfContentScanner
                     }
                     else
                     {
-                        SkipHexString(data, ref index);
+                        var (digits, valid) = SkipHexString(data, ref index);
+                        longestString = Math.Max(longestString, (digits + 1) / 2);
+                        malformedHex |= !valid || digits % 2 == 1;
                     }
 
                     continue;
@@ -110,9 +134,14 @@ internal static class PdfContentScanner
 
             if (IsNumberStart(current))
             {
-                if (TryReadNumber(data, ref index, out var number))
+                if (TryReadNumber(data, ref index, out var number, out var real))
                 {
                     numbers.Add(number);
+
+                    if (real)
+                    {
+                        reals.Add(number);
+                    }
                 }
                 else
                 {
@@ -141,6 +170,9 @@ internal static class PdfContentScanner
 
                 numbers.Clear();
                 names.Clear();
+                reals.Clear();
+                longestString = 0;
+                malformedHex = false;
 
                 if (inline is not null)
                 {
@@ -153,9 +185,15 @@ internal static class PdfContentScanner
             var operation = new PdfContentOperation { Operator = keyword };
             operation.Numbers.AddRange(numbers);
             operation.Names.AddRange(names);
+            operation.Reals.AddRange(reals);
+            operation.LongestString = longestString;
+            operation.HasMalformedHexString = malformedHex;
 
             numbers.Clear();
             names.Clear();
+            reals.Clear();
+            longestString = 0;
+            malformedHex = false;
 
             yield return operation;
         }
@@ -214,7 +252,7 @@ internal static class PdfContentScanner
     private static bool IsNumberStart(byte value) =>
         value is (byte)'+' or (byte)'-' or (byte)'.' || (value >= (byte)'0' && value <= (byte)'9');
 
-    private static bool TryReadNumber(byte[] data, ref int index, out double value)
+    private static bool TryReadNumber(byte[] data, ref int index, out double value, out bool real)
     {
         var start = index;
         var sawDigit = false;
@@ -247,6 +285,7 @@ internal static class PdfContentScanner
         }
 
         value = 0d;
+        real = sawDot;
 
         // Parsed over the bytes the scan already bounded: see the note in PdfTextScanner, which reads
         // numbers the same way for the same reason, including the full-consumption check.
@@ -255,9 +294,10 @@ internal static class PdfContentScanner
             && consumed == index - start;
     }
 
-    private static void SkipLiteralString(byte[] data, ref int index)
+    private static int SkipLiteralString(byte[] data, ref int index)
     {
         var depth = 0;
+        var start = index;
         index++;
 
         while (index < data.Length)
@@ -279,7 +319,8 @@ internal static class PdfContentScanner
                 if (depth == 0)
                 {
                     index++;
-                    return;
+
+                    return Math.Min(index, data.Length) - start - 2;
                 }
 
                 depth--;
@@ -287,21 +328,40 @@ internal static class PdfContentScanner
 
             index++;
         }
+
+        return Math.Min(index, data.Length) - start - 1;
     }
 
-    private static void SkipHexString(byte[] data, ref int index)
+    private static (int Digits, bool Valid) SkipHexString(byte[] data, ref int index)
     {
         index++;
 
+        var digits = 0;
+        var valid = true;
+
         while (index < data.Length && data[index] != (byte)'>')
         {
-            index++;
+            var current = data[index++];
+
+            if (current <= 32)
+            {
+                continue;
+            }
+
+            digits++;
+
+            if (!Uri.IsHexDigit((char)current))
+            {
+                valid = false;
+            }
         }
 
         if (index < data.Length)
         {
             index++;
         }
+
+        return (digits, valid);
     }
 
     private static void SkipArray(byte[] data, ref int index)
@@ -427,7 +487,7 @@ internal static class PdfContentScanner
 
             if (IsNumberStart(current))
             {
-                if (TryReadNumber(data, ref index, out var number) && key is not null)
+                if (TryReadNumber(data, ref index, out var number, out _) && key is not null)
                 {
                     dictionary.Set(
                         key,
@@ -653,7 +713,7 @@ internal static class PdfContentScanner
                     continue;
                 }
 
-                if (IsNumberStart(data[index]) && TryReadNumber(data, ref index, out var number))
+                if (IsNumberStart(data[index]) && TryReadNumber(data, ref index, out var number, out _))
                 {
                     array.Add(PdfNumberFormat.IsWholeNumber(number)
                         ? new PdfInteger((long)number)

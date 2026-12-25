@@ -18,6 +18,14 @@ internal static partial class PdfARequirements
 
         /// <summary>Gets or sets the reader's model of the font, which carries the widths and the encoding.</summary>
         public PdfFont? Font { get; set; }
+
+        /// <summary>Gets or sets a value stating whether a text-showing operator painted with the font.</summary>
+        /// <remarks>
+        /// A text-showing operator in rendering mode 3 paints nothing, so it does not make the font one the
+        /// document is judged to use: part 4's corpus carries a conforming file that shows its text with
+        /// <c>3 Tr</c> and an unembedded font beside a failing one that shows the same text visibly.
+        /// </remarks>
+        public bool Painted { get; set; }
     }
 
     /// <summary>What a code reaches in the embedded program, which is what the three clauses judge.</summary>
@@ -93,6 +101,25 @@ internal static partial class PdfARequirements
         foreach (var entry in used)
         {
             CheckUsedFont(reader, entry.Key, entry.Value, profile, unsatisfied);
+        }
+
+        // 6.2.11.4.1-1 and part 1's 6.3.4-1: every font a document paints with carries its program. A font
+        // whose text is shown in rendering mode 3 paints nothing, and the corpus carries exactly that shape:
+        // part 4's 6-2-10-4-1-t01-pass-a states the font and shows its text with 3 Tr, where -fail-a shows
+        // the same text visibly.
+        // 6.2.11.7.2-2 (part 4's 6.2.10.7-2): a code a page paints may not map to the Unicode value zero or to
+        // one of the two byte order marks, which name no character.
+        if (profile is PdfAProfile.PdfA2U or PdfAProfile.PdfA4)
+        {
+            CheckUnicodeValues(reader, used, profile, unsatisfied);
+        }
+
+        foreach (var entry in used.Where(entry => entry.Value.Painted && !IsEmbedded(reader, entry.Key)))
+        {
+            var name = entry.Key.GetName("BaseFont") ?? "(unnamed)";
+
+            unsatisfied.Add(
+                $"the font '{name}' is not embedded; {PdfAProfileRules.Name(profile)} requires the program of every font a text-showing operator paints with.");
         }
     }
 
@@ -208,7 +235,7 @@ internal static partial class PdfARequirements
         ReadOnlyMemory<byte> bytes,
         int renderMode)
     {
-        if (font is null || dictionary is null)
+        if (dictionary is null)
         {
             return;
         }
@@ -220,6 +247,16 @@ internal static partial class PdfARequirements
         }
 
         use.Font ??= font;
+
+        if (renderMode != 3)
+        {
+            use.Painted = true;
+        }
+
+        if (font is null)
+        {
+            return;
+        }
 
         var span = bytes.Span;
         var offset = 0;
@@ -305,12 +342,13 @@ internal static partial class PdfARequirements
         }
 
         var program = Program(reader, font);
+        var cidMap = composite ? CidMapOf(reader, font) : null;
 
         if (program is not null)
         {
             foreach (var code in use.Any)
             {
-                if (GlyphOf(reader, font, use, program, code, composite, out _) == GlyphReach.NotDef)
+                if (GlyphOf(reader, font, use, program, code, composite, cidMap, out _) == GlyphReach.NotDef)
                 {
                     notdef.Add(code);
                 }
@@ -318,7 +356,7 @@ internal static partial class PdfARequirements
 
             foreach (var code in use.Rendered)
             {
-                var reach = GlyphOf(reader, font, use, program, code, composite, out var glyph);
+                var reach = GlyphOf(reader, font, use, program, code, composite, cidMap, out var glyph);
 
                 if (reach == GlyphReach.Missing)
                 {
@@ -348,7 +386,93 @@ internal static partial class PdfARequirements
         Report(unsatisfied, notdef, "a text-showing operator reaches the .notdef glyph", name, profileName);
         Report(unsatisfied, missing, "states a code the embedded program carries no glyph for", name, profileName);
         Report(unsatisfied, widths, "states a glyph width the embedded program does not agree with", name, profileName);
+
+        // 6.3.5-3 and 6.2.11.4.2-2: a CIDSet that states which CIDs a subset carries has to name the CIDs a
+        // text-showing operator reaches. Only the identity encodings are read, where a code is its CID.
+        if (composite && CidSet(reader, font) is { } bits)
+        {
+            var omitted = new SortedSet<int>();
+
+            foreach (var code in use.Rendered.Where(code => CidOf(reader, font, cidMap, code) is not null))
+            {
+                if (code / 8 >= bits.Length || (bits[code / 8] & (0x80 >> (code % 8))) == 0)
+                {
+                    omitted.Add(code);
+                }
+            }
+
+            Report(unsatisfied, omitted, "states a CID its /CIDSet omits", name, profileName);
+        }
     }
+
+    /// <summary>Judges the Unicode values the <c>ToUnicode</c> maps of the fonts state.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="used">The codes collected for each font.</param>
+    /// <param name="profile">The profile the document would be written for.</param>
+    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    /// <remarks>
+    /// ISO 19005-2 6.2.11.7.2-2 requires every Unicode value a <c>ToUnicode</c> map states for a code a page
+    /// paints to be greater than zero and neither <c>U+FEFF</c> nor <c>U+FFFE</c>. Part 4 states the same
+    /// clause as 6.2.10.7-2. The corpus carries three files with a map that names zero for the code its page
+    /// paints.
+    /// </remarks>
+    private static void CheckUnicodeValues(
+        PdfFileReader reader,
+        Dictionary<PdfDictionary, FontUse> used,
+        PdfAProfile profile,
+        List<string> unsatisfied)
+    {
+        var profileName = PdfAProfileRules.Name(profile);
+
+        foreach (var entry in used)
+        {
+            if (ToUnicodeMap(reader, entry.Key) is not { } map)
+            {
+                continue;
+            }
+
+            var composite = string.Equals(entry.Key.GetName("Subtype"), "Type0", StringComparison.Ordinal);
+            var length = composite ? entry.Value.Font?.CodeLength ?? 2 : 1;
+            var invalid = new SortedSet<int>(
+                entry.Value.Rendered.Where(code => map.UnicodeOf(code, length) is 0 or 0xFEFF or 0xFFFE));
+
+            Report(
+                unsatisfied,
+                invalid,
+                "maps a code to the Unicode value zero or to a byte order mark",
+                entry.Key.GetName("BaseFont") ?? "(unnamed)",
+                profileName);
+        }
+    }
+
+    /// <summary>Reads the <c>ToUnicode</c> map of a font.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The font dictionary.</param>
+    /// <returns>The map, or <see langword="null"/> when the font states none this library reads.</returns>
+    private static PdfToUnicodeMap? ToUnicodeMap(PdfFileReader reader, PdfDictionary font) =>
+        reader.Resolve(font.Get("ToUnicode")) is PdfStream stream && TryDecode(reader, stream, out var bytes)
+            ? PdfToUnicodeMap.Read(bytes)
+            : null;
+
+    /// <summary>Reads the CID map an embedded CMap stream states.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The Type 0 font dictionary.</param>
+    /// <returns>The map, or <see langword="null"/> for a predefined CMap, which the caller reads by name.</returns>
+    private static PdfCidMap? CidMapOf(PdfFileReader reader, PdfDictionary font) =>
+        reader.Resolve(font.Get("Encoding")) is PdfStream stream && TryDecode(reader, stream, out var bytes)
+            ? PdfCidMap.Read(bytes)
+            : null;
+
+    /// <summary>Reads the bits of the CID set a CID font's descriptor states.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The Type 0 font dictionary.</param>
+    /// <returns>The bytes of the set, or <see langword="null"/> when the font states none.</returns>
+    private static byte[]? CidSet(PdfFileReader reader, PdfDictionary font) =>
+        PdfFontDescriptorLookup.Find(reader, font)?.Get("CIDSet") is { } value
+        && reader.Resolve(value) is PdfStream stream
+        && TryDecode(reader, stream, out var bits)
+            ? bits
+            : null;
 
     /// <summary>Reports the first offending code of one kind, and how many follow it.</summary>
     /// <param name="unsatisfied">The list that receives the requirement.</param>
@@ -483,6 +607,7 @@ internal static partial class PdfARequirements
     /// <param name="program">The embedded program.</param>
     /// <param name="code">The code.</param>
     /// <param name="composite">Whether the font is a composite one.</param>
+    /// <param name="cidMap">The CID map of an embedded CMap stream, or <see langword="null"/>.</param>
     /// <param name="glyph">The glyph the code maps to.</param>
     /// <returns>What the code reaches.</returns>
     private static GlyphReach GlyphOf(
@@ -492,9 +617,10 @@ internal static partial class PdfARequirements
         FontProgram program,
         int code,
         bool composite,
+        PdfCidMap? cidMap,
         out int glyph) =>
         composite
-            ? CompositeReach(reader, font, program, code, out glyph)
+            ? CompositeReach(reader, font, program, code, cidMap, out glyph)
             : SimpleReach(reader, font, use, program, code, out glyph);
 
     /// <summary>Maps a code of a simple font to a glyph of the program, through the font's encoding.</summary>
@@ -562,6 +688,7 @@ internal static partial class PdfARequirements
     /// <param name="font">The Type 0 font dictionary.</param>
     /// <param name="program">The embedded program.</param>
     /// <param name="code">The code.</param>
+    /// <param name="cidMap">The CID map of an embedded CMap stream, or <see langword="null"/>.</param>
     /// <param name="glyph">The glyph the code maps to.</param>
     /// <returns>What the code reaches.</returns>
     private static GlyphReach CompositeReach(
@@ -569,6 +696,7 @@ internal static partial class PdfARequirements
         PdfDictionary font,
         FontProgram program,
         int code,
+        PdfCidMap? cidMap,
         out int glyph)
     {
         glyph = 0;
@@ -576,7 +704,7 @@ internal static partial class PdfARequirements
         // A CID-keyed program answers a CID with a glyph through its charset, in place of a CIDToGIDMap.
         if (program.Compact is { } compact)
         {
-            if (CidOf(reader, font, code) is not { } cid)
+            if (CidOf(reader, font, cidMap, code) is not { } cid)
             {
                 return GlyphReach.Unknown;
             }
@@ -601,18 +729,33 @@ internal static partial class PdfARequirements
         return glyph == 0 ? GlyphReach.NotDef : GlyphReach.Glyph;
     }
 
-    /// <summary>Reads the CID a composite font's code names, under the identity encodings this library reads.</summary>
+    /// <summary>Reads the CID a composite font's code names.</summary>
     /// <param name="reader">The source document.</param>
     /// <param name="font">The Type 0 font dictionary.</param>
+    /// <param name="cidMap">The map of an embedded CMap stream, or <see langword="null"/>.</param>
     /// <param name="code">The code.</param>
     /// <returns>The CID, or <see langword="null"/> when the code names none this library reads.</returns>
-    private static int? CidOf(PdfFileReader reader, PdfDictionary font, int code) =>
-        code is >= 0 and <= ushort.MaxValue
-        && reader.Resolve(font.Get("Encoding")) is PdfName { Value: "Identity-H" or "Identity-V" }
-        && reader.ResolveArray(font.Get("DescendantFonts"))?.Items is [var descendant, ..]
-        && reader.ResolveDictionary(descendant) is not null
-            ? code
-            : null;
+    /// <remarks>
+    /// A predefined <c>Identity-H</c> or <c>Identity-V</c> encoding names a CID by the code itself; an
+    /// embedded CMap stream names it through the map it states. Under any other CMap a code is neither, and
+    /// guessing one would judge a code the font never meant.
+    /// </remarks>
+    private static int? CidOf(PdfFileReader reader, PdfDictionary font, PdfCidMap? cidMap, int code)
+    {
+        if (code is < 0 or > ushort.MaxValue
+            || reader.ResolveArray(font.Get("DescendantFonts"))?.Items is not [var descendant, ..]
+            || reader.ResolveDictionary(descendant) is null)
+        {
+            return null;
+        }
+
+        return reader.Resolve(font.Get("Encoding")) switch
+        {
+            PdfName { Value: "Identity-H" or "Identity-V" } => code,
+            PdfStream => cidMap?.Cid(code),
+            _ => null,
+        };
+    }
 
     /// <summary>Finds the glyph a composite font's code paints.</summary>
     /// <param name="reader">The source document.</param>

@@ -240,26 +240,26 @@ over-refusals (1b 10, 2b 7, 2u 1, 4 14); the three introduced by this slice — 
 unreferenced object, a PDF/A-1b q/Q nesting check where part 1 has no such limit, and a TrueType cmap check that
 did not accept MacRoman — were corrected, with targeted re-checks leaving the false-success count unchanged.
 
-`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 98, the
+`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 23, the
 figure measured below: the run fails when the count of false successes rises above it. Lower it in the change
 that lowers the count.
 
 **Measured again on 2026-12-25** — veraPDF 1.30.4, the pinned corpus (`bb75f4f`), all five profiles, 2,074 files,
-on a workstation. Three slices landed before it: the 6.1.13 bounds now read what no scan of a file's bytes can
+on a workstation. Four slices landed before it: the 6.1.13 bounds now read what no scan of a file's bytes can
 see (the decoded payload of every object stream, and the numbers of every content stream), the preflight was
-recut to what the reference validator actually tests, and the font-program rules were read over the programs
-they used to pass over.
+recut to what the reference validator actually tests, the font-program rules were read over the programs
+they used to pass over, and the clauses the analysis did not read at all were read.
 
 | Profile | False successes | Over-refusals |
 | --- | ---: | ---: |
-| PDF/A-1b | 17 (was 23) | 4 (was 10) |
-| PDF/A-2b | 32 (was 52) | 3 (was 7) |
-| PDF/A-2u | 8 (was 8) | 0 (was 1) |
+| PDF/A-1b | 1 (was 17) | 4 (was 4) |
+| PDF/A-2b | 7 (was 32) | 3 (was 3) |
+| PDF/A-2u | 5 (was 8) | 0 (was 0) |
 | PDF/A-3b | 0 (was 0) | 0 (was 0) |
-| PDF/A-4 | 41 (was 65) | 11 (was 14) |
-| **all five** | **98 (was 148)** | **18 (was 32)** |
+| PDF/A-4 | 10 (was 41) | 8 (was 11) |
+| **all five** | **23 (was 98)** | **15 (was 18)** |
 
-No fault, crash or timeout. The ratchet above is this measurement. It came down in three steps. The first (139)
+No fault, crash or timeout. The ratchet above is this measurement. It came down in four steps. The first (139)
 was three rules driven by the per-part differences below: a part 1 **widget** must carry an appearance (6.9-2)
 even though no other part 1 annotation must, part 1 fixes the **DeviceN** colorant limit at eight where part 2
 allows thirty-two (6.1.12-9 against 6.1.13-9), and an **inline image** states a filter from ISO 32000-1's table —
@@ -282,6 +282,31 @@ fonts at all: the glyph walk used to pass over them. An attempt at `/CharSet` co
 reverted — the reference validator accepts a subset whose entry omits a glyph the charset names (1b
 `6-3-5-t02-pass-b`), so the rule refused a conforming file.
 
+The fourth (23) reads the clauses the analysis had never tested, each measured against the reference validator's
+own answer for its corpus file. The **embedding requirement** (6.2.11.4.1-1, part 1's 6.3.4-1) follows the
+text-showing operators now: a font a page or form *paints* with has to carry its program, one whose text is
+shown in rendering mode 3 does not (the corpus carries that pair: `6-2-10-4-1-t01-pass-a` against `-fail-a`),
+and a `/FontFile3` that resolves to `null` carries none. A **form XObject that states `/Subtype2 /PS` or `/PS`**
+is refused where content *paints* it, not where a resource dictionary lists it — the part 1 corpus carries the
+same form unpainted in a conforming file. **Named resources** (6.2.2-2/-3) are checked where a content stream or
+a Type 3 glyph procedure uses them, and a form that uses one without `/Resources` of its own is refused. An
+**output intent's profile** must be a printer or monitor profile in a device space (6.2.3-1, part 1's 6.2.2-1),
+an `ICCBased` stream's `/N` must agree with the profile's data colour space (6.2.3.2-2), and part 4 refuses an
+ICCBased CMYK space that is a copy of the intent's or the blending space's profile (6.2.4.2-3) — where two
+profiles that differ only in the identifier at offset 84 are one profile if either identifier is zero, which
+the corpus states as `6-2-4-2-t03-fail-e` (identifier zero against calculated) and `-pass-d` (one byte of a
+stated identifier apart). **Rendering intents** on an image or an inline image are read (6.2.6-1), **overprint
+mode 1** is tracked through `q`/`Q` and the graphics state and judged on what an operator paints (6.2.4.2-2),
+and **DeviceRGB/DeviceCMYK inside Type 3 glyph procedures** are judged as a page's content is (6.2.4.3-2/-3).
+Two small parsers feed the rest: `PdfCidMap` reads an embedded CMap (the CID limit of 6.1.13-10 and the CID of
+every code, which the `/CIDSet` rules of 6.3.5-3 and 6.2.11.4.2-2 need) and `PdfToUnicodeMap` reads a
+`ToUnicode` map (a value of zero or a byte order mark, 6.2.11.7.2-2); `Jp2Header` reads the JPEG 2000 boxes
+(6.2.8.3-1..5); font and colorant names are checked as UTF-8 (6.1.8-1); and the content scanner now reports a
+real beyond part 1's ±32767, a string beyond the profile's limit, and a hexadecimal string with an odd count or
+a non-hex character. Part 4's own clauses came with them: `/PresSteps` (6.11-2), `/HTO` (6.2.5-3), the keys of
+an additional-actions dictionary (6.6.3-1), `LZWDecode` as a filter (6.1.6.2-1) and the `/F`, `/UF` and MIME
+type of an embedded file (6.9-1/-2).
+
 The over-refusals that went were clauses the preflight read more strictly than the profile states, each checked
 against the rule text in `veraPDF-validation-profiles` and against the corpus file that passes:
 
@@ -296,11 +321,16 @@ against the rule text in `veraPDF-validation-profiles` and against the corpus fi
   state that states 0.9999999 is not a faded one.
 * **`/CIDToGIDMap` may be omitted by a part 1 CIDFontType2** — part 2's 6.2.11.3.2-1 asks an *embedded*
   CIDFontType2 for it; part 1 does not.
-* **A form XObject with `/Subtype2 /PS` is a part 2 matter** (6.2.9.1-1); part 1's corpus carries it as passing.
-* **`/Subtype /PS` is the PostScript XObject the rules name**, in both parts; a form with `Subtype2` was the
-  shape that used to be refused for part 1 too.
+* **A form XObject that states `/Subtype2 /PS` is refused where content paints it**, in every part that names the
+  rule (part 1's 6.2.5-1, part 2's 6.2.9.1-1): the part 1 corpus carries the same form unpainted in a conforming
+  file (`6-2-5-t02-pass-a`) and painted in the failing one.
+* **`/Subtype /PS` is the PostScript XObject the rules name**, in both parts.
 * **Device-space defaults are inherited**: an image or form with no `/Resources` of its own is painted under the
-  page's, so a `/DefaultCMYK` in the page's resources makes DeviceCMYK legal where the analysis used to lose it.
+  page's, so a `/DefaultCMYK` in the page's resources makes DeviceCMYK legal where the analysis used to lose it —
+  while a name such an image or form *uses* is still refused for want of a `/Resources` of its own (6.2.2-2).
+* **Part 4 allows what its whitelist lists**: a bookmark's `JavaScript` action (part 4's 6.6.1-1 lists it where
+  parts 1 to 3 do not) and embedded files (6.9), which the analysis used to refuse by testing the list of
+  actions and the presence of an attachment against parts 1 to 3.
 
 The false successes that went are six rules the preflight did not test: a rewritten document that carries a
 **digital signature** cannot conform to part 2's 6.4.3-1 (the digest covers the whole file and a rewrite changes
@@ -309,23 +339,32 @@ those bytes), an **action type no part lists** (the rule is a whitelist; the cor
 dictionary with a `/D` or `/R`** entry (6.3.3-2), a **button whose normal appearance is a single stream**
 (6.3.3-3), and the 6.1.13 bounds of the **object streams and content streams** above.
 
-What is left, by clause, is the same list the section above gives: fonts over the programs the preflight still
-does not read — glyph widths, `.notdef` and glyph coverage (6.2.11.5-1, 6.2.11.8-1, 6.2.11.4.1-2) over a Type 1
-program of the older `/FontFile` form and an `/OpenType` wrapper — the embedding requirement (6.2.11.4.1-1),
-which no slice has read yet, `CharSet`/`CIDSet` completeness (6.2.11.4.2-1/-2), the TrueType encoding rule
-(6.2.11.6-2), a code outside the encoding that the TrueType walk cannot map to a character, and every part's
-**6.2.11.7.2 Level U Unicode-map rule**, which is all eight of PDF/A-2u's remaining false successes; then the
-JPEG 2000 box rules (6.2.8.3), the XMP extension-schema rules (6.6.2.3), colour used inside Type 3 glyph
-procedures (6.2.4.3-3), the output-intent profile checks (6.2.3-1), overprint mode (6.2.4.2-2), rendering-intent
-values (6.2.6-1), the CID limit (6.1.13-10), the subset tags of part 1 (6.3.5-2/-3), and the font-program tables
-those need. Of the 18 over-refusals that remain,
-two shapes account for most: a document that already conforms but cannot be rewritten into a conforming file (a
-signed part 2 document whose digest covers the whole file, and an object no reference reaches that states an odd
-hexadecimal string), and a resource the analysis reads although the page's content never paints it (an unpainted
-form holding an undefined operator, or one painting in DeviceCMYK). An attempt at reachability — checking only
-the XObjects a `Do` operator names — fixed five of the second shape and turned three `-fail-` files into false
-successes (`/Subtype2 /PS` and `/CIDToGIDMap` among them), so it was reverted: the analysis stays on the
-conservative side, because a false success is the defect class that matters.
+What is left is 23 files in four groups. The largest is the **Level U Unicode-map rule's mapping half**
+(6.2.11.7.2-1 and part 4's 6.2.10.7-1, five in PDF/A-2u and one in part 4): a font with no `ToUnicode` map has
+to reach Unicode through its encoding, and what the reference validator accepts there is not one rule but
+several — a simple font's named encoding, the built-in encoding of a Type 1 program, the `(3,1)` cmap of a
+TrueType program, a CID system info whose ordering names a character collection it can map. That needs a
+character-collection table this library does not carry. Then the **subset lists**: the completeness of
+`/CharSet` (6.2.11.4.2-1, part 1's 6.3.5-2) and of the `Differences` names of a TrueType encoding (6.2.11.6-2),
+both of which compare names against the Adobe Glyph List, of which the text tables here hold the Latin part. Then
+two documents the reference validator fails for a **glyph of no outline** (6.2.11.4.1-2, -5-1 and -8-1 together
+on `6-2-11-4-1-t02-fail-e` and its part 4 twin) and a **code that reaches `.notdef` through a `.notdef` the
+TrueType program maps** (`6-2-11-8-t01-fail-b`), where the corpus disagrees with the reading that an empty
+outline is a present glyph; and one file each for `6-2-2-t04-fail-d` (a DeviceCMYK the Type 3 procedure paints
+whose `/Resources` do define it), `6-2-4-3-t04-fail-n`, `6-2-4-4-t01-fail-i/-j` (a blending space part 4 reads),
+`6-2-10-8-01-fail-b` (a Private Use code point in `ActualText`) and `6-9-t03-fail-a/-b` (an embedded file that is
+itself not conforming, which would need a nested validation). Two more are the XMP extension-schema pair
+`6-6-2-3-2-t01-pass-b/-d` in 2b: our own output is what the reference validator rejects there, and the rule
+(6.6.2.3.2) reads the schema a file describes its extension properties with.
+
+Of the 15 over-refusals that remain, two shapes account for most: a document that already conforms but cannot be
+rewritten into a conforming file (a signed part 2 document whose digest covers the whole file, and an object no
+reference reaches that states an odd hexadecimal string), and a resource the analysis reads although the page's
+content never paints it (an unpainted form holding an undefined operator, or one painting in DeviceCMYK under a
+matching output intent, which the reference validator allows for any intent). An attempt at reachability —
+checking only the XObjects a `Do` operator names — fixed five of the second shape and turned three `-fail-`
+files into false successes (`/Subtype2 /PS` and `/CIDToGIDMap` among them), so it was reverted: the analysis
+stays on the conservative side, because a false success is the defect class that matters.
 
 ## How the checks were calibrated
 

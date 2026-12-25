@@ -23,7 +23,7 @@ namespace SharpCorePDF.Infrastructure.Authoring;
 /// refusing too much is the safe side of a check whose answer is "may this be archived".
 /// </para>
 /// </remarks>
-internal static class PdfAContentChecks
+internal static partial class PdfAContentChecks
 {
     private const int MaxDepth = 8;
 
@@ -68,6 +68,10 @@ internal static class PdfAContentChecks
             var resources = reader.ResolveDictionary(page.Dictionary.Get("Resources"))
                 ?? reader.ResolveDictionary(page.Inherited.Get("Resources"));
 
+            colourChecks.SetScope(
+                ProfileOfOutputIntent(reader, page),
+                ProfileOfBlendingSpace(reader, page.Dictionary.Get("Group")));
+
             CheckContent(reader, page.Dictionary.Get("Contents"), resources, $"the content of {where}", profile, intentComponents, unsatisfied, colourChecks);
             CheckResources(reader, resources, where, profile, intentComponents, unsatisfied, visited, depth: 0, colourChecks);
             CheckGroup(reader, page.Dictionary, resources, $"the transparency group of {where}", profile, intentComponents, unsatisfied, colourChecks);
@@ -78,6 +82,46 @@ internal static class PdfAContentChecks
             }
         }
     }
+
+    /// <summary>Reads the profile of the output intent in force for a page.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="page">The page.</param>
+    /// <returns>The profile bytes, or <see langword="null"/> when neither the page nor the catalog states one.</returns>
+    /// <remarks>
+    /// Part 4 lets a page state its own output intent where the catalog states none; the corpus carries the
+    /// shape as 6-2-4-2-t03-fail-e, whose only intent is the page's.
+    /// </remarks>
+    private static byte[]? ProfileOfOutputIntent(PdfFileReader reader, SourcePage page)
+    {
+        PdfObject?[] sources = [page.Dictionary.Get("OutputIntents"), reader.Catalog?.Get("OutputIntents")];
+
+        foreach (var source in sources)
+        {
+            foreach (var item in reader.ResolveArray(source)?.Items ?? [])
+            {
+                if (reader.ResolveDictionary(item) is { } intent
+                    && TryRead(reader, intent.Get("DestOutputProfile"), out var bytes))
+                {
+                    return bytes;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Reads the profile of a transparency blending space, when it states an ICCBased one.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="group">The transparency group dictionary, or <see langword="null"/>.</param>
+    /// <returns>The profile bytes, or <see langword="null"/> when the group states none.</returns>
+    private static byte[]? ProfileOfBlendingSpace(PdfFileReader reader, PdfObject? group) =>
+        reader.ResolveDictionary(group)?.Get("CS") is { } space
+        && reader.Resolve(space) is PdfArray array
+        && array.Items.Count > 1
+        && reader.Resolve(array.Items[0]) is PdfName { Value: "ICCBased" }
+        && TryRead(reader, array.Items[1], out var bytes)
+            ? bytes
+            : null;
 
     private static void CheckAppearance(
         PdfFileReader reader,
@@ -150,7 +194,7 @@ internal static class PdfAContentChecks
                 reader);
         }
 
-        CheckType3GlyphProcedures(reader, resources, where, profile, unsatisfied);
+        CheckType3GlyphProcedures(reader, resources, where, profile, intentComponents, unsatisfied);
     }
 
     /// <summary>Checks a stream a resource or an appearance names: an image states a space, a form has content of its own.</summary>
@@ -182,17 +226,27 @@ internal static class PdfAContentChecks
         // page that paints it the ones that apply, and the colour-keyed defaults among them (/DefaultCMYK and
         // friends) are what a device space is allowed by. The corpus carries the case: an image in DeviceCMYK
         // under an RGB output intent with /DefaultCMYK in the page's resources, which conforms.
-        var resources = reader.ResolveDictionary(dictionary.Get("Resources")) ?? inheritedResources;
+        var ownResources = reader.ResolveDictionary(dictionary.Get("Resources"));
+        var resources = ownResources ?? inheritedResources;
 
         if (string.Equals(dictionary.GetName("Subtype"), "Image", StringComparison.Ordinal))
         {
             var space = dictionary.Get("ColorSpace");
-            colourChecks.Check(space, resources, where);
+            colourChecks.Check(space, resources, where, used: true);
             Report(FamiliesOf(reader, space, resources), resources, where, profile, intentComponents, unsatisfied, reader);
             return;
         }
 
-        CheckContent(reader, value, resources, $"the content of {where}", profile, intentComponents, unsatisfied, colourChecks);
+        CheckContent(
+            reader,
+            value,
+            resources,
+            $"the content of {where}",
+            profile,
+            intentComponents,
+            unsatisfied,
+            colourChecks,
+            ownResources: ownResources is not null);
         CheckResources(reader, resources, where, profile, intentComponents, unsatisfied, visited, depth, colourChecks);
         CheckGroup(reader, dictionary, resources, $"the transparency group of {where}", profile, intentComponents, unsatisfied, colourChecks);
     }
@@ -213,11 +267,32 @@ internal static class PdfAContentChecks
     {
         if (reader.ResolveDictionary(owner.Get("Group")) is { } group)
         {
+            // A group's /CS states the blending space rather than painting in an ICCBased colour space, so it
+            // is checked as a declared space: part 4's 6.2.4.2-3 judges what a content stream paints in.
             var space = group.Get("CS");
             colourChecks.Check(space, resources, where);
             Report(FamiliesOf(reader, space, resources), resources, where, profile, intentComponents, unsatisfied, reader);
         }
     }
+
+    /// <summary>The resource category each operator's name operand is looked up in.</summary>
+    private static readonly Dictionary<string, string> NamedResources = new(StringComparer.Ordinal)
+    {
+        ["Tf"] = "Font",
+        ["cs"] = "ColorSpace",
+        ["CS"] = "ColorSpace",
+        ["gs"] = "ExtGState",
+        ["Do"] = "XObject",
+        ["sh"] = "Shading",
+        ["scn"] = "Pattern",
+        ["SCN"] = "Pattern",
+    };
+
+    /// <summary>The colour spaces an operator may name without an entry of its own in the resources.</summary>
+    private static readonly HashSet<string> DeviceSpaces = new(StringComparer.Ordinal)
+    {
+        "DeviceGray", "DeviceRGB", "DeviceCMYK", "G", "RGB", "CMYK", "Pattern",
+    };
 
     private static void CheckContent(
         PdfFileReader reader,
@@ -227,7 +302,8 @@ internal static class PdfAContentChecks
         PdfAProfile profile,
         int intentComponents,
         List<string> unsatisfied,
-        PdfAColorSpaceChecks colourChecks)
+        PdfAColorSpaceChecks colourChecks,
+        bool ownResources = true)
     {
         if (!TryRead(reader, contents, out var data))
         {
@@ -236,10 +312,16 @@ internal static class PdfAContentChecks
 
         var used = Families.None;
         var undefined = new SortedSet<string>(StringComparer.Ordinal);
+        var unnamed = new SortedSet<string>(StringComparer.Ordinal);
+        var unassociated = new SortedSet<string>(StringComparer.Ordinal);
         var colourSpaces = reader.ResolveDictionary(resources?.Get("ColorSpace"));
         var nesting = 0;
         var tooDeep = false;
         var outOfBounds = false;
+        var longestString = 0;
+        var malformedHex = false;
+        var overprint = new Stack<OverprintState>();
+        overprint.Push(new OverprintState());
 
         foreach (var operation in PdfContentScanner.Scan(data, reader.SourceName))
         {
@@ -254,7 +336,29 @@ internal static class PdfAContentChecks
             // Every operand of a defined operator is a number the stream states, and the bounds apply to it
             // however the stream is stored: content inside a compressed stream never reaches a scan of the
             // file's bytes.
-            outOfBounds |= operation.Numbers.Any(number => PdfASyntaxChecks.IsOutsideNumberBounds(number, profile));
+            outOfBounds |= operation.Numbers.Any(number => PdfASyntaxChecks.IsOutsideNumberBounds(number, profile))
+                || operation.Reals.Any(number => PdfASyntaxChecks.IsOutsideRealBounds(number, profile));
+            longestString = Math.Max(longestString, operation.LongestString);
+            malformedHex |= operation.HasMalformedHexString;
+
+            if (NamedResources.TryGetValue(name, out var category) && operation.Names.Count > 0)
+            {
+                var named = operation.Names[^1];
+
+                if (!IsFormatDefined(category, named))
+                {
+                    if (!ownResources)
+                    {
+                        unassociated.Add($"{named} ({category})");
+                    }
+                    else if (!IsDefinedIn(reader, resources, category, named))
+                    {
+                        unnamed.Add($"{named} ({category})");
+                    }
+                }
+            }
+
+            TrackOverprint(reader, resources, operation, where, profile, unsatisfied, overprint);
 
             switch (name)
             {
@@ -287,15 +391,19 @@ internal static class PdfAContentChecks
                 case "cs" or "CS" when operation.Names.Count > 0:
                     var spaceName = operation.Names[0];
                     var spaceValue = colourSpaces?.Get(spaceName) ?? new PdfName(spaceName);
-                    colourChecks.Check(spaceValue, resources, $"{where} colour space '{spaceName}'");
+                    colourChecks.Check(spaceValue, resources, $"{where} colour space '{spaceName}'", used: true);
                     used |= FamiliesOfName(reader, spaceName, colourSpaces);
                     break;
 
                 case "BI" when operation.InlineImage is { } image:
                     var inlineSpace = image.Get("ColorSpace") ?? image.Get("CS");
-                    colourChecks.Check(inlineSpace, resources, $"{where}'s inline image");
+                    colourChecks.Check(inlineSpace, resources, $"{where}'s inline image", used: true);
                     CheckInlineImage(image, where, profile, unsatisfied);
                     used |= FamiliesOf(reader, inlineSpace, resources);
+                    break;
+
+                case "Do" when operation.Names.Count > 0:
+                    CheckPaintedObject(reader, resources, operation.Names[0], where, profile, unsatisfied);
                     break;
 
                 case "ri" when operation.Names.Count > 0 && !RenderingIntents.Contains(operation.Names[^1]):
@@ -316,10 +424,34 @@ internal static class PdfAContentChecks
             unsatisfied.Add($"{where} {PdfASyntaxChecks.ContentNumberMessage(profile)}.");
         }
 
+        if (longestString > PdfASyntaxChecks.MaxStringBytes(profile))
+        {
+            unsatisfied.Add(
+                $"{where} states a string of {longestString} bytes, and {PdfAProfileRules.Name(profile)} limits a string to {PdfASyntaxChecks.MaxStringBytes(profile)} bytes.");
+        }
+
+        if (malformedHex)
+        {
+            unsatisfied.Add(
+                $"{where} states a hexadecimal string with an odd number of digits or with a character outside the hexadecimal range, which {PdfAProfileRules.Name(profile)} forbids.");
+        }
+
         foreach (var undefinedOperator in undefined)
         {
             unsatisfied.Add(
                 $"{where} uses the operator '{undefinedOperator}', which ISO 32000 does not define; {PdfAProfileRules.Name(profile)} forbids it even between BX and EX.");
+        }
+
+        foreach (var missing in unnamed)
+        {
+            unsatisfied.Add(
+                $"{where} names the resource '{missing}', which the resources that apply to it do not define, and {PdfAProfileRules.Name(profile)} requires every name a content stream uses to be described there.");
+        }
+
+        foreach (var missing in unassociated)
+        {
+            unsatisfied.Add(
+                $"{where} names the resource '{missing}' and states no /Resources dictionary of its own, which {PdfAProfileRules.Name(profile)} requires of a content stream that references other objects.");
         }
 
         Report(used, resources, where, profile, intentComponents, unsatisfied, reader);
@@ -361,6 +493,84 @@ internal static class PdfAContentChecks
             unsatisfied.Add(
                 $"an inline image of {where} states the filter '{filter}', which {profileName} does not permit in an inline image.");
         }
+
+        CheckImageIntent(image, $"an inline image of {where}", profileName, unsatisfied);
+    }
+
+    /// <summary>Determines whether the format itself defines a name an operator uses, with no resource entry.</summary>
+    /// <param name="category">The resource category, such as <c>ColorSpace</c>.</param>
+    /// <param name="name">The name the operator states.</param>
+    /// <returns><see langword="true"/> when the name needs no entry in a resource dictionary.</returns>
+    private static bool IsFormatDefined(string category, string name) =>
+        category == "ColorSpace" && DeviceSpaces.Contains(name);
+
+    /// <summary>Determines whether the resources that apply to a content stream define a name.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="resources">The resources that apply to the content.</param>
+    /// <param name="category">The resource category, such as <c>Font</c> or <c>XObject</c>.</param>
+    /// <param name="name">The name the operator states.</param>
+    /// <returns><see langword="true"/> when the name is defined.</returns>
+    /// <remarks>
+    /// A pattern colour space selected by <c>cs</c> or <c>CS</c> is described in the pattern dictionary
+    /// rather than in the colour space one.
+    /// </remarks>
+    private static bool IsDefinedIn(PdfFileReader reader, PdfDictionary? resources, string category, string name) =>
+        reader.ResolveDictionary(resources?.Get(category))?.Get(name) is not null
+        || (category == "ColorSpace" && reader.ResolveDictionary(resources?.Get("Pattern"))?.Get(name) is not null);
+
+    /// <summary>Checks a form XObject a content stream paints.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="resources">The resources of the content that paints it.</param>
+    /// <param name="name">The name the content paints.</param>
+    /// <param name="where">The description of the content, used in the report.</param>
+    /// <param name="profile">The profile the document would be written for.</param>
+    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    /// <remarks>
+    /// ISO 19005-2 6.2.9.1-1 and part 1's 6.2.5-1 forbid a form whose dictionary states <c>/Subtype2 /PS</c> or
+    /// <c>/PS</c>. The reference validator reads the rule of the XObject the content actually paints: its part 1
+    /// corpus carries the same form unpainted in the resources of a conforming file (6-2-5-t02-pass-a) and
+    /// painted in the failing one, so the check follows the <c>Do</c> operator rather than the resource
+    /// dictionary.
+    /// </remarks>
+    private static void CheckPaintedObject(
+        PdfFileReader reader,
+        PdfDictionary? resources,
+        string name,
+        string where,
+        PdfAProfile profile,
+        List<string> unsatisfied)
+    {
+        if (reader.ResolveDictionary(resources?.Get("XObject"))?.Get(name) is not { } value
+            || reader.Resolve(value) is not PdfStream stream
+            || !string.Equals(stream.Dictionary.GetName("Subtype"), "Form", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (string.Equals(stream.Dictionary.GetName("Subtype2"), "PS", StringComparison.Ordinal)
+            || stream.Dictionary.Get("PS") is not null)
+        {
+            unsatisfied.Add(
+                $"the form XObject '{name}' painted by {where} is a PostScript form XObject, which {PdfAProfileRules.Name(profile)} forbids.");
+        }
+    }
+
+    /// <summary>Checks the rendering intent an image or an inline image states.</summary>
+    /// <param name="image">The image dictionary.</param>
+    /// <param name="where">The description of the image, used in the report.</param>
+    /// <param name="profileName">The profile, as its name is written.</param>
+    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    /// <remarks>
+    /// ISO 19005-1 6.2.9-1 and ISO 19005-2 6.2.6-1 allow the four intents ISO 32000-1 names and no other; the
+    /// corpus states an image whose <c>/Intent</c> is <c>Custom</c>, which is not one of them.
+    /// </remarks>
+    internal static void CheckImageIntent(PdfDictionary image, string where, string profileName, List<string> unsatisfied)
+    {
+        if (image.GetName("Intent") is { } intent && !RenderingIntents.Contains(intent))
+        {
+            unsatisfied.Add(
+                $"{where} states the rendering intent '{intent}', which {profileName} does not allow; ISO 19005 allows RelativeColorimetric, AbsoluteColorimetric, Perceptual and Saturation.");
+        }
     }
 
     /// <summary>The filters an inline image may name: ISO 32000-1 Table 6, long and abbreviated.</summary>
@@ -385,6 +595,7 @@ internal static class PdfAContentChecks
         PdfDictionary resources,
         string where,
         PdfAProfile profile,
+        int intentComponents,
         List<string> unsatisfied)
     {
         if (reader.ResolveDictionary(resources.Get("Font")) is not { } fonts)
@@ -400,6 +611,8 @@ internal static class PdfAContentChecks
             {
                 continue;
             }
+
+            var fontResources = reader.ResolveDictionary(font.Get("Resources")) ?? resources;
 
             foreach (var procedure in procedures.Entries)
             {
@@ -420,6 +633,7 @@ internal static class PdfAContentChecks
                 }
 
                 var numbersOutOfBounds = false;
+                var usedFamilies = Families.None;
 
                 foreach (var operation in PdfContentScanner.Scan(data, reader.SourceName))
                 {
@@ -432,6 +646,24 @@ internal static class PdfAContentChecks
                     }
 
                     numbersOutOfBounds |= operation.Numbers.Any(number => PdfASyntaxChecks.IsOutsideNumberBounds(number, profile));
+
+                    usedFamilies |= operation.Operator switch
+                    {
+                        "rg" or "RG" => Families.Rgb,
+                        "k" or "K" => Families.Cmyk,
+                        _ => Families.None,
+                    };
+
+                    if (NamedResources.TryGetValue(operation.Operator, out var category) && operation.Names.Count > 0)
+                    {
+                        var named = operation.Names[^1];
+
+                        if (!IsFormatDefined(category, named) && !IsDefinedIn(reader, fontResources, category, named))
+                        {
+                            unsatisfied.Add(
+                                $"the Type3 glyph procedure '{procedure.Key}' of font '{entry.Key}' used by {where} names the resource '{named}' ({category}), which neither the font's /Resources nor those of the page define, and {PdfAProfileRules.Name(profile)} requires every named resource to be described there.");
+                        }
+                    }
                 }
 
                 if (numbersOutOfBounds)
@@ -439,11 +671,35 @@ internal static class PdfAContentChecks
                     unsatisfied.Add(
                         $"the Type3 glyph procedure '{procedure.Key}' of font '{entry.Key}' used by {where} {PdfASyntaxChecks.ContentNumberMessage(profile)}.");
                 }
+
+                // The device spaces a glyph procedure paints in are judged as a page's content is: the corpus
+                // carries the rule broken inside a CharProc alone (6-2-4-3-t01-fail-h, -t02-fail-g).
+                Report(
+                    usedFamilies,
+                    fontResources,
+                    $"the Type3 glyph procedure '{procedure.Key}' of font '{entry.Key}' used by {where}",
+                    profile,
+                    intentComponents,
+                    unsatisfied,
+                    reader);
             }
         }
     }
 
     /// <summary>Reports the device spaces a stream painted in that the output intent and the resources do not cover.</summary>
+    /// <param name="used">The device spaces the stream painted in.</param>
+    /// <param name="resources">The resources that apply to the stream.</param>
+    /// <param name="where">The description of the stream, used in the report.</param>
+    /// <param name="profile">The profile the document would be written for.</param>
+    /// <param name="intentComponents">The number of components of the intent the result would state.</param>
+    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    /// <param name="reader">The source document.</param>
+    /// <remarks>
+    /// A device space the result's own output intent does not cover is refused, because the file the writer
+    /// produces would state an intent that says nothing about the colours the page paints. A device gray is
+    /// not judged: the reference validator reads 6.2.4.3-4 as satisfied by any output intent at all, and the
+    /// result always states one.
+    /// </remarks>
     private static void Report(
         Families used,
         PdfDictionary? resources,

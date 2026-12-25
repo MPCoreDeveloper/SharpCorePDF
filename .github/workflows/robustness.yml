@@ -222,7 +222,7 @@ jobs:
             --corpus "$RUNNER_TEMP/verapdf-corpus" \
             --probe ./tools/SharpCorePDF.Validation/bin/Release/net11.0/SharpCorePDF.Validation.dll \
             --verapdf "$VERAPDF_INSTALL/verapdf" \
-            --max-false-success 98 \
+            --max-false-success 23 \
             --report artifacts/preflight.json
 
       - name: Upload the report

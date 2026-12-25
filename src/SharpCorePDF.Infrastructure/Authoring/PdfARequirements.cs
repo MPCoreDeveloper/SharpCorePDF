@@ -32,18 +32,6 @@ internal sealed record PdfARequirementReport(
 /// </remarks>
 internal static partial class PdfARequirements
 {
-    /// <summary>The action types ISO 19005 forbids, as the reference validator applies them to each part.</summary>
-    /// <remarks>
-    /// Part 1 forbids Launch, Sound, Movie, ResetForm, ImportData, JavaScript and Hide; parts 2 and 3 add Rendition,
-    /// SetOCGState, Trans and GoTo3DView, which part 1 has no such action for; the deprecated SetState and NoOp are
-    /// forbidden throughout. SubmitForm is permitted by every part.
-    /// </remarks>
-    private static readonly HashSet<string> ForbiddenActions = new(StringComparer.Ordinal)
-    {
-        "JavaScript", "Launch", "Sound", "Movie", "Rendition", "ImportData", "ResetForm", "Hide", "SetOCGState",
-        "Trans", "GoTo3DView", "SetState", "NoOp",
-    };
-
     /// <summary>The named actions every part permits; any other named action is forbidden.</summary>
     private static readonly HashSet<string> StandardNamedActions = new(StringComparer.Ordinal)
     {
@@ -88,6 +76,26 @@ internal static partial class PdfARequirements
     /// <summary>The longest chain of <c>/Next</c> actions the analysis follows.</summary>
     private const int MaxActionChain = 64;
 
+    /// <summary>The stream filters part 4 permits, as its clause 6.1.6.2-1 lists them.</summary>
+    /// <remarks>
+    /// The list is PDF 2.0's filters less <c>LZWDecode</c>, which that part deprecates: the corpus carries a
+    /// stream that uses it as a failing file.
+    /// </remarks>
+    private static readonly HashSet<string> Part4Filters = new(StringComparer.Ordinal)
+    {
+        "ASCIIHexDecode", "ASCII85Decode", "FlateDecode", "RunLengthDecode", "CCITTFaxDecode", "JBIG2Decode",
+        "DCTDecode", "JPXDecode", "Crypt",
+    };
+
+    /// <summary>A decoder that refuses the byte sequences UTF-8 does not allow.</summary>
+    private static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
+
+    /// <summary>The keys part 4 lets an additional-actions dictionary state, as its clause 6.6.3-1 lists them.</summary>
+    private static readonly HashSet<string> Part4AdditionalActionKeys = new(StringComparer.Ordinal)
+    {
+        "E", "X", "D", "U", "Fo", "Bl",
+    };
+
     /// <summary>The deepest chain of form XObjects the analysis follows.</summary>
     private const int MaxFormDepth = 32;
 
@@ -124,18 +132,10 @@ internal static partial class PdfARequirements
                 $"the document carries a digital signature, and {PdfAProfileRules.Name(profile)} requires its digest to cover the whole file: the rewrite changes the bytes the signature was made over, so the signature would no longer verify.");
         }
         CheckPages(reader, profile, fonts, filterProblems, unsatisfied, removable, repairable);
+        CheckOutputIntents(reader, unsatisfied);
         CheckGlyphs(reader, profile, unsatisfied);
         PdfAContentChecks.Check(reader, profile, outputIntentComponents, unsatisfied);
         PdfASyntaxChecks.Check(reader, profile, unsatisfied);
-
-        foreach (var entry in fonts.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-        {
-            if (!entry.Value)
-            {
-                unsatisfied.Add(
-                    $"the font '{entry.Key}' is not embedded; a PDF/A document must carry the program of every font it uses.");
-            }
-        }
 
         foreach (var problem in filterProblems.OrderBy(problem => problem, StringComparer.Ordinal))
         {
@@ -180,6 +180,12 @@ internal static partial class PdfARequirements
             unsatisfied.Add(
                 $"the document carries embedded files, which {PdfAProfileRules.Name(profile)} does not allow.");
         }
+        else if (names?.Get("EmbeddedFiles") is not null)
+        {
+            // Part 4 allows an embedded file, and states what one has to say about itself: its file
+            // specification states /F and /UF (6.9-2) and its stream states a MIME type (6.9-1).
+            CheckEmbeddedFiles(reader, names.Get("EmbeddedFiles"), unsatisfied);
+        }
 
         if (catalog.Get("OCProperties") is not null && PdfAProfileRules.ForbidsTransparency(profile))
         {
@@ -204,13 +210,7 @@ internal static partial class PdfARequirements
 
         CheckOutlineActions(reader, reader.ResolveDictionary(catalog.Get("Outlines")), profile, unsatisfied);
 
-        if (catalog.Get("AA") is not null)
-        {
-            // Whatever actions it holds: ISO 19005-1 6.6.2-1 and ISO 19005-2 6.5.2-1 forbid the entry itself, so
-            // an additional-actions dictionary whose actions are all permitted still fails the profile.
-            unsatisfied.Add(
-                $"the catalog carries an additional-actions dictionary (/AA), which {PdfAProfileRules.Name(profile)} forbids.");
-        }
+        CheckAdditionalActions(reader, catalog.Get("AA"), "the catalog", profile, unsatisfied);
 
         var form = reader.ResolveDictionary(catalog.Get("AcroForm"));
 
@@ -336,9 +336,13 @@ internal static partial class PdfARequirements
 
             if (page.Dictionary.Get("AA") is not null)
             {
-                // The entry is forbidden whatever actions it holds (ISO 19005-1 6.6.2-2, ISO 19005-2 6.5.2-2).
-                unsatisfied.Add(
-                    $"{where} carries an additional-actions dictionary (/AA), which {PdfAProfileRules.Name(profile)} forbids.");
+                CheckAdditionalActions(reader, page.Dictionary.Get("AA"), where, profile, unsatisfied);
+            }
+
+            if (profile == PdfAProfile.PdfA4 && page.Dictionary.Get("PresSteps") is not null)
+            {
+                // Part 4's 6.11-2: the entry drives a presentation step list, which an archival page has none of.
+                unsatisfied.Add($"{where} carries a /PresSteps entry, which PDF/A-4 forbids.");
             }
 
             if (PdfAProfileRules.ForbidsTransparency(profile))
@@ -400,6 +404,14 @@ internal static partial class PdfARequirements
                 {
                     unsatisfied.Add(
                         $"the CID font subset '{name}' states no /CIDSet, which PDF/A-1b requires of a subset; the writer cannot invent one for a program it did not subset.");
+                }
+
+                if (embedded
+                    && profile == PdfAProfile.PdfA1B
+                    && IsType1SubsetWithoutCharSet(reader, font))
+                {
+                    unsatisfied.Add(
+                        $"the Type 1 font subset '{name}' states no /CharSet, which PDF/A-1b requires of a subset: its clause 6.3.5-2 asks the descriptor to list the character names the subset carries.");
                 }
             }
         }
@@ -470,16 +482,184 @@ internal static partial class PdfARequirements
     /// <param name="reader">The source document.</param>
     /// <param name="font">The font dictionary.</param>
     /// <returns><see langword="true"/> when the font is embedded.</returns>
-    private static bool IsEmbedded(PdfFileReader reader, PdfDictionary font)
+    internal static bool IsEmbedded(PdfFileReader reader, PdfDictionary font)
     {
         if (string.Equals(font.GetName("Subtype"), "Type3", StringComparison.Ordinal))
         {
             return font.Get("CharProcs") is not null;
         }
 
-        var descriptor = PdfFontDescriptorLookup.Find(reader, font);
+        // The entry has to reach a stream: a descriptor that names /FontFile3 and an object that states
+        // null carries no program at all, and the corpus states exactly that shape (6-2-11-4-1-t01-fail-a).
+        return PdfFontDescriptorLookup.Find(reader, font) is { } descriptor
+            && (reader.Resolve(descriptor.Get("FontFile")) is PdfStream
+                || reader.Resolve(descriptor.Get("FontFile2")) is PdfStream
+                || reader.Resolve(descriptor.Get("FontFile3")) is PdfStream);
+    }
 
-        return PdfFontDescriptorLookup.Program(descriptor) != PdfEmbeddedFontProgramKind.None;
+    /// <summary>Checks the file specifications an embedded-file name tree states (part 4's 6.9-1 and 6.9-2).</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="tree">The name tree, or one of its nodes.</param>
+    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    /// <remarks>
+    /// A part 4 embedded file states its name twice, as <c>/F</c> and as <c>/UF</c>, and its stream states the
+    /// MIME type it is written in. Part 4's 6.9-3 asks an embedded file to conform to ISO 19005 itself, which
+    /// this analysis does not read: a nested document is judged by its own validator.
+    /// </remarks>
+    private static void CheckEmbeddedFiles(PdfFileReader reader, PdfObject? tree, List<string> unsatisfied)
+    {
+        if (reader.ResolveDictionary(tree) is not { } node)
+        {
+            return;
+        }
+
+        foreach (var item in reader.ResolveArray(node.Get("Names"))?.Items ?? [])
+        {
+            if (reader.ResolveDictionary(item) is not { } specification
+                || specification.Get("EF") is null || specification.Get("Type") is not null && specification.GetName("Type") != "Filespec")
+            {
+                continue;
+            }
+
+            var name = specification.GetText("UF") ?? specification.GetText("F") ?? "(unnamed)";
+
+            if (specification.Get("F") is null || specification.Get("UF") is null)
+            {
+                unsatisfied.Add(
+                    $"the embedded file '{name}' states no /F or no /UF entry, which PDF/A-4 requires of a file specification.");
+            }
+
+            foreach (var entry in reader.ResolveDictionary(specification.Get("EF"))?.Entries ?? [])
+            {
+                if (reader.Resolve(entry.Value) is not PdfStream embedded)
+                {
+                    continue;
+                }
+
+                if (embedded.Dictionary.GetName("Subtype") is not { } mime || !IsMimeType(mime))
+                {
+                    unsatisfied.Add(
+                        $"the embedded file '{name}' states no MIME type in its /Subtype, or one that is not a type and a subtype, which PDF/A-4 requires.");
+                }
+            }
+        }
+
+        foreach (var kid in reader.ResolveArray(node.Get("Kids"))?.Items ?? [])
+        {
+            CheckEmbeddedFiles(reader, kid, unsatisfied);
+        }
+    }
+
+    /// <summary>Determines whether a name is written as a MIME type.</summary>
+    /// <param name="value">The name, or <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> when it is a type and a subtype, or the octet stream.</returns>
+    private static bool IsMimeType(string? value) =>
+        string.Equals(value, "application/octet-stream", StringComparison.OrdinalIgnoreCase)
+        || (value is { Length: > 2 } && value.Contains('/', StringComparison.Ordinal)
+            && !value.StartsWith('/') && !value.EndsWith('/') && !value.Contains(' ', StringComparison.Ordinal));
+
+    /// <summary>Checks an additional-actions dictionary, which parts 1 to 3 forbid and part 4 limits.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="value">The dictionary, or <see langword="null"/>.</param>
+    /// <param name="where">The description of what carries it, used in the report.</param>
+    /// <param name="profile">The profile the document would be written for.</param>
+    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    /// <remarks>
+    /// ISO 19005-1 6.6.2-1/-2 and ISO 19005-2 6.5.2-1/-2 forbid the entry itself, whatever actions it holds.
+    /// Part 4 allows one whose keys are among the six its 6.6.3-1 lists, and its corpus carries an annotation
+    /// whose dictionary states /PV, which is not one of them.
+    /// </remarks>
+    private static void CheckAdditionalActions(
+        PdfFileReader reader,
+        PdfObject? value,
+        string where,
+        PdfAProfile profile,
+        List<string> unsatisfied)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        var profileName = PdfAProfileRules.Name(profile);
+
+        if (profile != PdfAProfile.PdfA4)
+        {
+            unsatisfied.Add($"{where} carries an additional-actions dictionary (/AA), which {profileName} forbids.");
+            return;
+        }
+
+        if (reader.ResolveDictionary(value) is not { } dictionary)
+        {
+            return;
+        }
+
+        foreach (var key in dictionary.Entries
+            .Select(entry => entry.Key)
+            .Where(key => !Part4AdditionalActionKeys.Contains(key)))
+        {
+            unsatisfied.Add(
+                $"{where} carries an additional-actions dictionary (/AA) with the key '{key}', which PDF/A-4 forbids: it allows E, X, D, U, Fo and Bl.");
+        }
+    }
+
+    /// <summary>Checks the ICC profile every output intent states.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    /// <remarks>
+    /// A PDF/A output intent states a profile its reader may use: a printer or a monitor profile, in one of
+    /// the three device colour spaces, of a version the reference validator reads. The writer carries a
+    /// profile it finds over into its result, so a source whose profile is none of those would be written as
+    /// a file that fails validation while the conversion reported success.
+    /// </remarks>
+    private static void CheckOutputIntents(PdfFileReader reader, List<string> unsatisfied)
+    {
+        foreach (var item in ReadArray(reader, reader.Catalog?.Get("OutputIntents")))
+        {
+            if (reader.ResolveDictionary(item) is not { } intent
+                || reader.Resolve(intent.Get("DestOutputProfile")) is not PdfStream stream
+                || !TryDecode(reader, stream, out var bytes))
+            {
+                continue;
+            }
+
+            var header = IccProfileHeader.Read(bytes);
+
+            if (header is null)
+            {
+                unsatisfied.Add(
+                    "the /DestOutputProfile stream of an output intent is not an ICC profile: it carries no 'acsp' signature.");
+                continue;
+            }
+
+            if (!header.IsArchival)
+            {
+                unsatisfied.Add(
+                    $"the ICC profile of an output intent has the device class '{header.DeviceClass}', the data colour space '{header.ColourSpace}' and version {header.MajorVersion}, and PDF/A takes a printer or monitor profile in DeviceGray, DeviceRGB or DeviceCMYK, version 4 or earlier.");
+            }
+        }
+    }
+
+    /// <summary>Determines whether the bytes a name stands for are a valid UTF-8 sequence.</summary>
+    /// <param name="name">The decoded name, which the reader keeps one Latin-1 character per byte.</param>
+    /// <returns><see langword="true"/> when the name's bytes are valid UTF-8.</returns>
+    /// <remarks>
+    /// ISO 19005-1 6.1.7-1 and ISO 19005-2 6.1.8-1 require the names of fonts, of the colorants of a
+    /// Separation or DeviceN space and of structure types, after their escapes are expanded, to be valid
+    /// UTF-8. The corpus carries a colorant whose last byte is not, and a font name in a resource dictionary
+    /// whose last byte is not.
+    /// </remarks>
+    internal static bool IsValidNameText(string name)
+    {
+        try
+        {
+            StrictUtf8.GetString(System.Text.Encoding.Latin1.GetBytes(name));
+            return true;
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Determines whether a font is a subset of a CID font that states no CID set.</summary>
@@ -508,6 +688,37 @@ internal static partial class PdfARequirements
         }
 
         return PdfFontDescriptorLookup.Find(reader, font)?.Get("CIDSet") is null;
+    }
+
+    /// <summary>Determines whether a font is a Type 1 subset that states no character set.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The font dictionary.</param>
+    /// <returns><see langword="true"/> when PDF/A-1b would refuse the font.</returns>
+    /// <remarks>
+    /// ISO 19005-1 6.3.5-2 asks the descriptor of a Type 1 subset to list the character names the subset
+    /// carries, in a <c>/CharSet</c> string. A descriptor that states none is refused: what a program copied
+    /// from a source carries is read by the same walk that judges its glyphs, and the writer does not guess
+    /// at a list it has not read.
+    /// </remarks>
+    private static bool IsType1SubsetWithoutCharSet(PdfFileReader reader, PdfDictionary font)
+    {
+        var subtype = font.GetName("Subtype");
+
+        if (subtype is not ("Type1" or "MMType1"))
+        {
+            return false;
+        }
+
+        var baseFont = font.GetName("BaseFont") ?? string.Empty;
+
+        if (!PdfFontDescriptorLookup.IsSubset(baseFont))
+        {
+            return false;
+        }
+
+        // An entry that states no name at all is no list: the corpus carries the empty string as a failing
+        // file (6-3-5-t02-fail-b) beside one with no entry (fail-a).
+        return PdfFontDescriptorLookup.Find(reader, font)?.Get("CharSet") is null or PdfString { Bytes.Length: 0 };
     }
 
     /// <summary>Finds a signature the document has already been signed with.</summary>

@@ -1186,14 +1186,31 @@ public sealed class PdfAArchivalChecksTests
     }
 
     /// <summary>
-    /// Part 2's 6.2.9.1-1 forbids a form XObject with <c>/Subtype2 /PS</c>; part 1's corpus carries the shape as
-    /// a passing file, so the refusal is the parts' difference and not a rule of ISO 32000.
+    /// A form XObject with <c>/Subtype2 /PS</c> is refused where content paints it (part 1's 6.2.5-1 and
+    /// part 2's 6.2.9.1-1), and the same form in a resource dictionary that nothing paints is not.
     /// </summary>
     [Fact]
-    public async Task Converts_a_part_one_form_that_states_the_postscript_subtype()
+    public async Task Refuses_a_postscript_form_the_content_paints()
     {
         var source = Plain(
             "/Fm0 Do",
+            pageExtra: "/Resources << /XObject << /Fm0 5 0 R >> >>",
+            extra: ("/Subtype /Form /BBox [0 0 10 10] /Resources << >> /Subtype2 /PS", "0 0 m"u8.ToArray()));
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA1B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("PostScript form XObject", StringComparison.Ordinal));
+    }
+
+    /// <summary>The reference validator's part 1 corpus carries the same form unpainted in a conforming file.</summary>
+    [Fact]
+    public async Task Converts_a_part_one_form_that_states_the_postscript_subtype_while_nothing_paints_it()
+    {
+        var source = Plain(
+            "0 0 m 1 1 l S",
             pageExtra: "/Resources << /XObject << /Fm0 5 0 R >> >>",
             extra: ("/Subtype /Form /BBox [0 0 10 10] /Resources << >> /Subtype2 /PS", "0 0 m"u8.ToArray()));
 
@@ -1201,6 +1218,125 @@ public sealed class PdfAArchivalChecksTests
 
         Assert.True(result.IsWritten, string.Join(" | ", result.UnsatisfiedRequirements));
         Assert.NotEmpty(output);
+    }
+
+    /// <summary>A name a content stream uses has to be described in the resources that apply to it (6.2.2-2/-3).</summary>
+    [Fact]
+    public async Task Refuses_a_content_stream_that_names_a_resource_the_resources_do_not_define()
+    {
+        var source = Plain("/CS0 cs 0 0 0 scn 0 0 m 1 1 l S");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("names the resource 'CS0", StringComparison.Ordinal));
+    }
+
+    /// <summary>A page of part 4 may not carry a presentation step list (6.11-2).</summary>
+    [Fact]
+    public async Task Refuses_a_part_four_page_with_a_presentation_step_list()
+    {
+        var source = Plain("0 0 m 1 1 l S", pageExtra: "/PresSteps << >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA4);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("/PresSteps", StringComparison.Ordinal));
+    }
+
+    /// <summary>An output intent's profile is a printer or monitor profile in a device space (6.2.3-1).</summary>
+    [Fact]
+    public async Task Refuses_an_output_intent_whose_profile_is_not_one_expressed_in_a_device_space()
+    {
+        var profile = CmykIntent().IccProfile.ToArray();
+        Encoding.ASCII.GetBytes("scnr").CopyTo(profile, 12);
+
+        var source = Plain(
+            "0 0 m 1 1 l S",
+            catalogExtra: "/OutputIntents [<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (test) /DestOutputProfile 5 0 R >>]",
+            extra: ("/N 4", profile));
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("device class 'scnr'", StringComparison.Ordinal));
+    }
+
+    /// <summary>Overprint mode one may not paint in an ICCBased CMYK space (6.2.4.2-2).</summary>
+    [Fact]
+    public async Task Refuses_overprint_mode_one_a_page_paints_an_iccbased_cmyk_space_in()
+    {
+        var source = Plain(
+            "q /GS0 gs /CS0 cs 0 0 0 1 scn 10 10 50 50 re f Q",
+            pageExtra: "/Resources << /ExtGState << /GS0 << /op true /OPM 1 >> >> /ColorSpace << /CS0 [/ICCBased 5 0 R] >> >>",
+            extra: ("/N 4", CmykIntent().IccProfile.ToArray()));
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("overprint mode", StringComparison.Ordinal));
+    }
+
+    /// <summary>A ToUnicode map may not name the Unicode value zero (6.2.11.7.2-2).</summary>
+    [Fact]
+    public async Task Refuses_a_tounicode_map_that_names_the_unicode_value_zero()
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("BT /F1 12 Tf <01> Tj ET"));
+        builder.Add("<< /Type /Font /Subtype /TrueType /BaseFont /Test /Encoding /WinAnsiEncoding /FirstChar 65 /LastChar 65 /Widths [500] /FontDescriptor 6 0 R /ToUnicode 8 0 R >>");
+        builder.Add("<< /Type /FontDescriptor /FontName /Test /Flags 32 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 7 0 R >>");
+        builder.AddStream(string.Empty, File.ReadAllBytes(TestAssets.EmbeddedFont));
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <00> <ff> endcodespacerange 1 beginbfchar <01> <0000> endbfchar endcmap currentdict /CMap defineresource pop end end"));
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, _) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA2U);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("byte order mark", StringComparison.Ordinal));
+    }
+
+    /// <summary>A JPEG 2000 image of five channels is refused (6.2.8.3-1).</summary>
+    [Fact]
+    public async Task Refuses_a_jpeg2000_image_with_five_colour_channels()
+    {
+        var source = Plain(
+            "q 100 0 0 100 0 0 cm /Im0 Do Q",
+            pageExtra: "/Resources << /XObject << /Im0 5 0 R >> >>",
+            extra: ("/Type /XObject /Subtype /Image /Width 100 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /JPXDecode", Jp2(channels: 5)));
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("5 colour channels", StringComparison.Ordinal));
+    }
+
+    /// <summary>Part 4 allows an additional-actions dictionary, and only the keys its clause lists (6.6.3-1).</summary>
+    [Theory]
+    [InlineData("/AA << /E << /S /GoTo /D [3 0 R /Fit] >> >>", true)]
+    [InlineData("/AA << /PV << /S /GoTo /D [3 0 R /Fit] >> >>", false)]
+    public async Task Holds_a_part_four_annotation_to_the_keys_an_additional_actions_dictionary_may_state(string actions, bool written)
+    {
+        var source = Annotated($"/Subtype /Square /Rect [10 10 50 50] /F 4 {actions}");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA4);
+
+        Assert.Equal(written, result.IsWritten);
     }
 
     /// <summary>
@@ -1347,11 +1483,25 @@ public sealed class PdfAArchivalChecksTests
         DocumentId = "00112233445566778899AABBCCDDEEFF",
     };
 
+    /// <summary>Builds the smallest JP2 file a test needs: a signature and a header that states the channel count.</summary>
+    /// <param name="channels">How many colour channels the <c>ihdr</c> box states.</param>
+    /// <returns>The bytes of the file.</returns>
+    private static byte[] Jp2(int channels)
+    {
+        List<byte> header = [0, 0, 0, 0x16, .. "ihdr"u8, 0, 0, 0, 100, 0, 0, 0, 100, (byte)(channels >> 8), (byte)channels, 7, 7, 0, 0, 0];
+        List<byte> program = [0, 0, 0, 0x0C, .. "jP  "u8, 0x0D, 0x0A, 0x87, 0x0A, 0, 0, 0, 30, .. "jp2h"u8];
+
+        program.AddRange(header);
+        return [.. program];
+    }
+
     private static PdfOutputIntent CmykIntent()
     {
         var bytes = new byte[132];
 
         bytes[3] = 132;
+        bytes[8] = 4;
+        Encoding.ASCII.GetBytes("prtr").CopyTo(bytes, 12);
         Encoding.ASCII.GetBytes("CMYK").CopyTo(bytes, 16);
         Encoding.ASCII.GetBytes("acsp").CopyTo(bytes, 36);
 

@@ -39,20 +39,18 @@ internal static partial class PdfARequirements
 
             var kind = action.GetName("S");
 
-            if (kind is not null && ForbiddenActions.Contains(kind))
+            // The clause is a whitelist in every part: what a part does not list is refused, which covers the
+            // actions parts 1 to 3 forbid outright and the few part 4 allows (JavaScript among them).
+            if (kind is not null && !PermitsAction(profile, kind))
             {
-                unsatisfied.Add($"{where} carries a '{kind}' action, which {PdfAProfileRules.Name(profile)} forbids.");
+                unsatisfied.Add(
+                    $"{where} carries an action of type '{kind}', which {PdfAProfileRules.Name(profile)} does not permit.");
             }
             else if (string.Equals(kind, "Named", StringComparison.Ordinal)
                 && !StandardNamedActions.Contains(action.GetName("N") ?? string.Empty))
             {
                 unsatisfied.Add(
                     $"{where} carries the named action '{action.GetName("N") ?? "(none)"}', which {PdfAProfileRules.Name(profile)} forbids: only NextPage, PrevPage, FirstPage and LastPage are allowed.");
-            }
-            else if (kind is not null && !PermitsAction(profile, kind))
-            {
-                unsatisfied.Add(
-                    $"{where} carries an action of type '{kind}', which {PdfAProfileRules.Name(profile)} does not permit.");
             }
 
             switch (reader.Resolve(action.Get("Next")))
@@ -88,6 +86,11 @@ internal static partial class PdfARequirements
         if (dictionary is null)
         {
             return;
+        }
+
+        if (profile == PdfAProfile.PdfA4)
+        {
+            CheckAdditionalActions(reader, dictionary, where, profile, unsatisfied);
         }
 
         foreach (var entry in dictionary.Entries)

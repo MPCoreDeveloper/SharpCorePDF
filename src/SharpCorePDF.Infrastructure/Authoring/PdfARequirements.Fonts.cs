@@ -75,6 +75,12 @@ internal static partial class PdfARequirements
             unsatisfied.Add($"the font '{name}' omits /BaseFont, which {profileName} requires.");
         }
 
+        if (font.GetName("BaseFont") is { } baseFont && !IsValidNameText(baseFont))
+        {
+            unsatisfied.Add(
+                $"the name '{name}' of the font is not a valid UTF-8 character sequence, which {profileName} requires of a font name.");
+        }
+
         if (!string.Equals(subtype, "Type3", StringComparison.Ordinal) && descriptor is not null)
         {
             foreach (var key in RequiredDescriptorEntries.Where(key => !descriptor.ContainsKey(key)))
@@ -439,6 +445,14 @@ internal static partial class PdfARequirements
             {
                 unsatisfied.Add(
                     $"the embedded CMap of '{name}' states /WMode {(dictionary.GetInteger("WMode") ?? 0)} in its dictionary but {fromContent} in its stream, which {profileName} forbids.");
+            }
+
+            // 6.1.13-10, and part 1's 6.1.12-10: a CID is a 16-bit number, and a CMap that names one above
+            // 65,535 names a CID no font can carry.
+            if (PdfCidMap.Read(data) is { HighestCid: > 65535 } map)
+            {
+                unsatisfied.Add(
+                    $"the embedded CMap of '{name}' names the CID {map.HighestCid}, and {profileName} limits a CID to 65,535.");
             }
         }
         catch (Exception exception) when (exception is PdfSourceFormatException or PdfUnsupportedFeatureException)

@@ -119,6 +119,24 @@ internal static class PdfASyntaxChecks
         }
     }
 
+    /// <summary>Gets the longest string one profile allows, in bytes.</summary>
+    /// <param name="profile">The profile.</param>
+    /// <returns>The length in bytes.</returns>
+    internal static int MaxStringBytes(PdfAProfile profile) => Limits.For(profile).StringBytes;
+
+    /// <summary>Determines whether a real number is outside the bounds the profile sets for reals.</summary>
+    /// <param name="value">The value.</param>
+    /// <param name="profile">The profile the value is judged by.</param>
+    /// <returns><see langword="true"/> when the value is outside them.</returns>
+    /// <remarks>
+    /// A content stream states an integer and a real in the same way to a scan that reads every number as a
+    /// double. Part 1 bounds a real at ±32767 but leaves an integer its 32-bit range, and its corpus carries a
+    /// page that scales by <c>60000.0</c>; the parts 2 to 4 bound a real at ±3.403 x 10^38, which no double a
+    /// stream states reaches, so only the floor on a non-zero real is judged for them.
+    /// </remarks>
+    internal static bool IsOutsideRealBounds(double value, PdfAProfile profile) =>
+        profile == PdfAProfile.PdfA1B && Math.Abs(value) > 32767d;
+
     /// <summary>Reports whether one number a content stream states is outside the bounds the profile sets.</summary>
     /// <param name="value">The number, as the content scanner read it.</param>
     /// <param name="profile">The profile the number is judged by.</param>

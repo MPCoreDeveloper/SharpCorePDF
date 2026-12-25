@@ -84,6 +84,7 @@ internal static partial class PdfARequirements
         if (string.Equals(subtype, "Image", StringComparison.Ordinal))
         {
             CheckImageDictionary(dictionary, where, profileName, unsatisfied);
+            CheckJpxHeader(reader, stream, where, profile, unsatisfied);
         }
 
         if (string.Equals(subtype, "Form", StringComparison.Ordinal) && dictionary.Get("OPI") is not null)
@@ -91,17 +92,10 @@ internal static partial class PdfARequirements
             unsatisfied.Add($"'{where}' is a form XObject with an /OPI entry, which {profileName} forbids.");
         }
 
-        // Part 2's 6.2.9.1-1 forbids a form XObject that states /Subtype2 /PS or /PS; part 1 has no such rule,
-        // and its corpus carries the shape as a passing file (6-2-5-t02-pass-a). Refusing it for every part
-        // refused a part 1 document that conforms, and allowing it for part 2 wrote one that does not.
-        if (string.Equals(subtype, "Form", StringComparison.Ordinal)
-            && profile != PdfAProfile.PdfA1B
-            && (string.Equals(dictionary.GetName("Subtype2"), "PS", StringComparison.Ordinal)
-                || dictionary.Get("PS") is not null))
-        {
-            unsatisfied.Add($"'{where}' is a PostScript form XObject, which {profileName} forbids.");
-        }
-
+        // A form XObject that states /Subtype2 /PS or /PS is refused where content paints it, not where a
+        // resource dictionary merely lists it: the reference validator's part 1 corpus carries the same form
+        // unpainted in a conforming file and painted in the failing one. PdfAContentChecks reads the rule of
+        // the Do operator, which is where the painted form is known.
         if (dictionary.Get("F") is not null)
         {
             unsatisfied.Add($"'{where}' takes its bytes from an external file, which {profileName} forbids.");
@@ -124,9 +118,76 @@ internal static partial class PdfARequirements
             CheckTransparencyGroup(reader, dictionary, $"'{where}'", unsatisfied);
         }
 
+        // Part 4's 6.1.6.2-1 states the filters a stream may use as a list, and LZWDecode is not one of them.
+        if (profile == PdfAProfile.PdfA4)
+        {
+            foreach (var filter in ReadFilters(reader, dictionary.Get("Filter"))
+                .Where(filter => !Part4Filters.Contains(filter)))
+            {
+                filterProblems.Add($"'{where}' uses the {filter} filter, which {profileName} does not permit.");
+            }
+        }
+
         if (depth <= MaxFormDepth && reader.ResolveDictionary(dictionary.Get("Resources")) is { } nested)
         {
             CheckResources(reader, nested, where, profile, fonts, filterProblems, unsatisfied, visited, depth);
+        }
+    }
+
+    /// <summary>Judges the header boxes of a JPEG 2000 image the way ISO 19005-2 6.2.8.3 does.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="stream">The image stream.</param>
+    /// <param name="where">The description of the object, used in the report.</param>
+    /// <param name="profile">The profile the document would be written for.</param>
+    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    /// <remarks>
+    /// The clause reads the boxes rather than the codestream: the channel count of <c>ihdr</c>, the depth of
+    /// <c>ihdr</c> or <c>bpcc</c>, the method of every <c>colr</c> box, how many of them claim the best
+    /// approximation where a file states more than one, and whether the enumerated space is CIEJab.
+    /// </remarks>
+    private static void CheckJpxHeader(
+        PdfFileReader reader,
+        PdfStream stream,
+        string where,
+        PdfAProfile profile,
+        List<string> unsatisfied)
+    {
+        if (!ReadFilters(reader, stream.Dictionary.Get("Filter")).Contains("JPXDecode")
+            || Jp2Header.Read(stream.Raw.ToArray()) is not { } header)
+        {
+            return;
+        }
+
+        var profileName = PdfAProfileRules.Name(profile);
+
+        if (header.Channels is not (1 or 3 or 4))
+        {
+            unsatisfied.Add(
+                $"'{where}' is a JPEG 2000 image of {header.Channels} colour channels, and {profileName} allows one, three or four.");
+        }
+
+        if (header.BitsPerComponent is < 1 or > 38 || header.DepthsDiffer)
+        {
+            unsatisfied.Add(
+                $"'{where}' is a JPEG 2000 image whose bit depth is {header.BitsPerComponent}, or whose channels disagree, and {profileName} requires one depth between 1 and 38 for every channel.");
+        }
+
+        foreach (var colour in header.Colours.Where(colour => colour.Method is not (1 or 2 or 3)))
+        {
+            unsatisfied.Add(
+                $"'{where}' is a JPEG 2000 image with a colour space specification whose /METH is {colour.Method}, and {profileName} allows 1, 2 or 3.");
+        }
+
+        if (header.Colours.Count > 1 && header.Colours.Count(colour => colour.Approximation == 1) != 1)
+        {
+            unsatisfied.Add(
+                $"'{where}' is a JPEG 2000 image with {header.Colours.Count} colour space specifications and {header.Colours.Count(colour => colour.Approximation == 1)} of them at the best approximation, and {profileName} requires exactly one.");
+        }
+
+        foreach (var colour in header.Colours.Where(colour => colour.EnumColourSpace == 19))
+        {
+            unsatisfied.Add(
+                $"'{where}' is a JPEG 2000 image that states the enumerated colour space 19 (CIEJab), which {profileName} forbids.");
         }
     }
 
@@ -170,6 +231,8 @@ internal static partial class PdfARequirements
         {
             unsatisfied.Add($"'{where}' sets /Interpolate to a value other than false, which {profileName} forbids.");
         }
+
+        PdfAContentChecks.CheckImageIntent(dictionary, $"'{where}'", profileName, unsatisfied);
 
         var bits = dictionary.GetInteger("BitsPerComponent");
 

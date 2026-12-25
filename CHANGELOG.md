@@ -30,9 +30,51 @@ version that was published on 2026-12-11.
 
 - **The PDF/A preflight refuses what the reference validator refuses, and stops refusing documents that
   conform.** Measured with veraPDF 1.30.4 over the pinned corpus (`bb75f4f`, 2,074 files, five profiles) on
-  2026-12-25: false successes 148 → **98** (1b 17, 2b 32, 2u 8, 3b 0, 4 41) and over-refusals 32 → **18**
-  (1b 4, 2b 3, 2u 0, 3b 0, 4 11), with no fault, crash or timeout. The `--max-false-success` ratchet in
-  `robustness.yml` is 98; `docs/validation.md` records the table and the list of clauses that remain.
+  2026-12-25: false successes 148 → **23** (1b 1, 2b 7, 2u 5, 3b 0, 4 10) and over-refusals 32 → **15**
+  (1b 4, 2b 3, 2u 0, 3b 0, 4 8), with no fault, crash or timeout. The `--max-false-success` ratchet in
+  `robustness.yml` is 23; `docs/validation.md` records the table and the list of clauses that remain.
+  - **The rules the analysis did not read** took 98 to 23, each one measured against the reference validator
+    and its corpus:
+    - the **embedding requirement** (6.2.11.4.1-1, part 1's 6.3.4-1) now follows the text-showing operators:
+      only a font a page or form *paints* with must carry its program, a program painted in rendering mode 3
+      needs none (the corpus carries the pair), and a `/FontFile3` that resolves to `null` carries none;
+    - a **form XObject that states `/Subtype2 /PS` or `/PS`** is refused where the content *paints* it — the
+      part 1 corpus carries the same form unpainted in a conforming file and painted in the failing one;
+    - **named resources** (6.2.2-2/-3): every name a content stream or a Type 3 glyph procedure uses must be
+      defined in the resources that apply, and a form that names one without `/Resources` of its own is
+      refused;
+    - the **output intent's profile** must be a printer or monitor profile in DeviceGray, DeviceRGB or
+      DeviceCMYK, version 4 or earlier (6.2.3-1, part 1's 6.2.2-1), an `ICCBased` stream's `/N` must agree with
+      the profile's data colour space (6.2.3.2-2), and part 4 refuses an ICCBased CMYK space that is a copy of
+      the output intent's or the blending space's profile (6.2.4.2-3) — the profile identifier at offset 84 is
+      compared only when both profiles state one;
+    - a **rendering intent** on an image or an inline image (6.2.6-1, part 1's 6.2.9-1);
+    - **overprint mode 1** painted in an ICCBased CMYK space (6.2.4.2-2), tracked through `q`/`Q` and the
+      graphics state and judged on what an operator paints, since the corpus's conforming files set the same
+      state and paint with the component that does not overprint;
+    - **DeviceRGB and DeviceCMYK inside Type 3 glyph procedures** (6.2.4.3-2/-3), judged as a page's content
+      is;
+    - part 1's **subset** rules: a Type 1 subset needs a `/CharSet` (6.3.5-2), and a `/CIDSet` has to name every
+      CID a page paints (6.3.5-3, part 2's 6.2.11.4.2-2);
+    - **font and colorant names** must be valid UTF-8 (6.1.8-1, part 4's 6.1.7-1);
+    - **embedded CMaps** are read (`PdfCidMap`): the CID limit (6.1.13-10, part 1's 6.1.12-10) and the CID of
+      every code, which the CIDSet and glyph rules need;
+    - the **JPEG 2000 header boxes** (6.2.8.3-1..5): channel count and bit depth of `ihdr`/`bpcc`, the method
+      and approximation of every `colr` box, and the enumerated space CIEJab;
+    - a **`ToUnicode` value** of zero or a byte order mark (6.2.11.7.2-2, part 4's 6.2.10.7-2), read by
+      `PdfToUnicodeMap`;
+    - **syntax inside content streams**: a real beyond part 1's ±32767, a string beyond the profile's limit,
+      and a hexadecimal string with an odd count or a non-hex character — the content scanner now states them;
+    - part 4's own clauses: `/PresSteps` on a page (6.11-2), `/HTO` in a graphics state (6.2.5-3), the keys an
+      additional-actions dictionary may state (6.6.3-1), `LZWDecode` as a filter (6.1.6.2-1), and the `/F`,
+      `/UF` and MIME type of an embedded file (6.9-1/-2), which also let part 4 keep its embedded files.
+    - `PdfAArchivalChecksTests` grows from 125 to 134 tests: a PostScript form painted and unpainted, a name the
+      resources do not define, a page's presentation step list, the keys of an additional-actions dictionary,
+      an output intent whose profile is not one, overprint mode one, a `ToUnicode` value of zero and a JPEG
+      2000 image of five channels.
+  - **Two over-refusals of part 4 went with that**: a bookmark's `JavaScript` action and the embedded files a
+    part 4 document is allowed to carry were both refused, because the analysis tested the list of actions
+    parts 1 to 3 forbid where the clause is the whitelist each part states.
   - **The Compact Font Format and Type 3 programs** took 120 to 98. `CffFont` reads a `Type1C` or
     `CIDFontType0C` program: the charstrings INDEX, the charset (a name for a simple font, a CID for a
     `CIDFontType0`), the private dictionaries with their default and nominal advance, and the one operator of a

@@ -77,7 +77,7 @@ internal static class PdfAProfileRules
     /// <param name="profile">The profile.</param>
     /// <returns><see langword="true"/> for the two PDF/A-3 profiles, which allow any file as an attachment.</returns>
     public static bool AllowsEmbeddedFiles(PdfAProfile profile) =>
-        profile is PdfAProfile.PdfA3B or PdfAProfile.PdfA3U;
+        profile is PdfAProfile.PdfA3B or PdfAProfile.PdfA3U or PdfAProfile.PdfA4;
 
     /// <summary>Gets the name an associated-file relationship is written as.</summary>
     /// <param name="relationship">The relationship.</param>
