@@ -605,6 +605,12 @@ internal sealed class CffFont
 
         var position = (int)entry[0];
         ReadIndex(data, ref position, out var ranges);
+
+        if (ranges.Count == 0)
+        {
+            return [new PrivateDictionary()];
+        }
+
         var privates = new PrivateDictionary[ranges.Count];
 
         for (var index = 0; index < ranges.Count; index++)
@@ -612,7 +618,7 @@ internal sealed class CffFont
             privates[index] = PrivateDictionary.Read(data, ParseDictionary(data, ranges[index]));
         }
 
-        return privates.Length > 0 ? privates : [new PrivateDictionary()];
+        return privates;
     }
 
     /// <summary>Reads which private dictionary each glyph of a CID-keyed program belongs to.</summary>
