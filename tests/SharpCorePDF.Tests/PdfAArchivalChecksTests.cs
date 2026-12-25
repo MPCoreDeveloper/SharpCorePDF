@@ -1730,6 +1730,96 @@ public sealed class PdfAArchivalChecksTests
     }
 
     /// <summary>
+    /// A string that stops inside a two-byte code reads as the reference validator reads it: the byte the
+    /// string does not state is 0xFF, so <c>&lt;09&gt;</c> under Identity-H is the CID 2559 (6.2.11.4.1-2).
+    /// </summary>
+    [Fact]
+    public async Task Reads_a_code_a_string_does_not_complete_as_the_bytes_it_leaves_unstated()
+    {
+        var source = ProgramDocument(
+            "BT /F1 12 Tf <09> Tj ET",
+            "/Subtype /CIDFontType0C",
+            Cff(cidKeyed: true, (41, 764)),
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding /Identity-H /DescendantFonts [6 0 R] >>",
+            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Test "
+            + "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R >>",
+            "<< /Type /FontDescriptor /FontName /Test /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 "
+            + "/Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile3 8 0 R >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("at code 2559", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// An extension schema declaration survives the packet a profile writes only when a kept packet states a
+    /// property of it (6.6.2.3.1-1): a page's own metadata may state one, while a document whose custom
+    /// metadata lives in the packet the profile replaces needs no declaration — the corpus carries
+    /// 6-6-2-3-2-t01-pass-b/-d beside 6-6-2-3-3-t01..t04-fail-*, whose malformed schemas nothing else uses.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Carries_an_extension_schema_only_when_a_kept_packet_states_a_property_of_it(bool used, bool carried)
+    {
+        var declaration = Encoding.UTF8.GetBytes(
+            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+            + "<rdf:Description rdf:about=\"\" xmlns:pdfaExtension=\"http://www.aiim.org/pdfa/ns/extension/\" "
+            + "xmlns:pdfaSchema=\"http://www.aiim.org/pdfa/ns/schema#\" xmlns:pdfaProperty=\"http://www.aiim.org/pdfa/ns/property#\">"
+            + "<pdfaExtension:schemas><rdf:Bag><rdf:li rdf:parseType=\"Resource\">"
+            + "<pdfaSchema:schema>Custom schema</pdfaSchema:schema>"
+            + "<pdfaSchema:namespaceURI>http://www.custom.com/ns/machines/2/</pdfaSchema:namespaceURI>"
+            + "<pdfaSchema:prefix>cs</pdfaSchema:prefix>"
+            + "<pdfaSchema:property><rdf:Seq><rdf:li rdf:parseType=\"Resource\">"
+            + "<pdfaProperty:name>CustomNumber</pdfaProperty:name><pdfaProperty:valueType>Text</pdfaProperty:valueType>"
+            + "<pdfaProperty:category>external</pdfaProperty:category><pdfaProperty:description>d</pdfaProperty:description>"
+            + "</rdf:li></rdf:Seq></pdfaSchema:property>"
+            + "</rdf:li></rdf:Bag></pdfaExtension:schemas></rdf:Description></rdf:RDF></x:xmpmeta>");
+
+        var usage = Encoding.UTF8.GetBytes(
+            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+            + "<rdf:Description rdf:about=\"\" xmlns:cs=\"http://www.custom.com/ns/machines/2/\">"
+            + "<cs:CustomNumber>M17</cs:CustomNumber></rdf:Description></rdf:RDF></x:xmpmeta>");
+
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+
+        builder.Add(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R "
+            + (used ? "/Metadata 6 0 R " : string.Empty) + ">>");
+        builder.AddStream(string.Empty, "0 0 m 1 1 l S"u8.ToArray());
+        builder.AddStream("/Type /Metadata /Subtype /XML", declaration);
+
+        if (used)
+        {
+            builder.AddStream("/Type /Metadata /Subtype /XML", usage);
+        }
+
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R /Metadata 5 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, output) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA2B);
+
+        Assert.True(result.IsWritten, string.Join(" | ", result.UnsatisfiedRequirements));
+
+        var reader = Open(output);
+        var metadata = Assert.IsType<PdfStream>(reader.Resolve(reader.Catalog!.Get("Metadata")));
+        var packet = Encoding.UTF8.GetString(PdfFilters.Decode(metadata, reader.SourceName));
+
+        Assert.Equal(carried, packet.Contains("pdfaExtension:schemas", StringComparison.Ordinal));
+        Assert.Contains("<pdfaid:part>2</pdfaid:part>", packet, StringComparison.Ordinal);
+
+        if (carried)
+        {
+            Assert.Contains("Custom schema", packet, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
     /// Builds a PDF 1.5 file whose page lives inside an object stream behind a cross-reference stream, so every
     /// number the page states is behind a filter and invisible to a scan of the file's bytes.
     /// </summary>

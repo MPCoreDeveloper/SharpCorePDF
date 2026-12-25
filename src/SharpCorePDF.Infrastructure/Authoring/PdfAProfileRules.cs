@@ -79,6 +79,19 @@ internal static class PdfAProfileRules
     public static bool AllowsEmbeddedFiles(PdfAProfile profile) =>
         profile is PdfAProfile.PdfA3B or PdfAProfile.PdfA3U or PdfAProfile.PdfA4;
 
+    /// <summary>Gets a value indicating whether the profile judges a custom XMP property by the extension schema that declares it.</summary>
+    /// <param name="profile">The profile.</param>
+    /// <returns><see langword="true"/> for the four PDF/A-2 and PDF/A-3 profiles, whose clause 6.6.2.3.1-1 reads the declaration.</returns>
+    /// <remarks>
+    /// Parts 2 and 3 refuse a property that no predefined schema and no extension schema defines, so a document
+    /// of those parts that states one needs the declaration carried into the result. Part 1 judges the
+    /// declaration's own form (6.7.8) and part 4 does not read it: the corpus carries part 1 files whose
+    /// declared schema is malformed, and carrying it over would make the result fail where dropping it
+    /// conforms.
+    /// </remarks>
+    public static bool ReadsExtensionSchemas(PdfAProfile profile) =>
+        profile is PdfAProfile.PdfA2B or PdfAProfile.PdfA2U or PdfAProfile.PdfA3B or PdfAProfile.PdfA3U;
+
     /// <summary>Gets the name an associated-file relationship is written as.</summary>
     /// <param name="relationship">The relationship.</param>
     /// <returns>The PDF name, for example <c>Data</c>.</returns>

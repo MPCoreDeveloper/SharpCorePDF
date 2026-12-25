@@ -240,27 +240,27 @@ over-refusals (1b 10, 2b 7, 2u 1, 4 14); the three introduced by this slice — 
 unreferenced object, a PDF/A-1b q/Q nesting check where part 1 has no such limit, and a TrueType cmap check that
 did not accept MacRoman — were corrected, with targeted re-checks leaving the false-success count unchanged.
 
-`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 4, the
+`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 0, the
 figure measured below: the run fails when the count of false successes rises above it. Lower it in the change
 that lowers the count.
 
 **Measured again on 2026-12-25** — veraPDF 1.30.4, the pinned corpus (`bb75f4f`), all five profiles, 2,074 files,
-on a workstation. Six slices landed before it: the 6.1.13 bounds now read what no scan of a file's bytes can
+on a workstation. Seven slices landed before it: the 6.1.13 bounds now read what no scan of a file's bytes can
 see (the decoded payload of every object stream, and the numbers of every content stream), the preflight was
 recut to what the reference validator actually tests, the font-program rules were read over the programs
 they used to pass over, the clauses the analysis did not read at all were read, the clauses the corpus
-still had were read, and the Adobe Glyph List was brought in.
+still had were read, the Adobe Glyph List was brought in, and the last four clauses were read.
 
 | Profile | False successes | Over-refusals |
 | --- | ---: | ---: |
 | PDF/A-1b | 0 (was 17) | 4 (was 4) |
-| PDF/A-2b | 3 (was 32) | 3 (was 3) |
+| PDF/A-2b | 0 (was 32) | 3 (was 3) |
 | PDF/A-2u | 0 (was 8) | 0 (was 0) |
 | PDF/A-3b | 0 (was 0) | 0 (was 0) |
-| PDF/A-4 | 1 (was 41) | 8 (was 11) |
-| **all five** | **4 (was 98)** | **15 (was 18)** |
+| PDF/A-4 | 0 (was 41) | 8 (was 11) |
+| **all five** | **0 (was 98)** | **15 (was 18)** |
 
-No fault, crash or timeout. The ratchet above is this measurement. It came down in six steps. The first (139)
+No fault, crash or timeout. The ratchet above is this measurement. It came down in seven steps. The first (139)
 was three rules driven by the per-part differences below: a part 1 **widget** must carry an appearance (6.9-2)
 even though no other part 1 annotation must, part 1 fixes the **DeviceN** colorant limit at eight where part 2
 allows thirty-two (6.1.12-9 against 6.1.13-9), and an **inline image** states a filter from ISO 32000-1's table —
@@ -349,6 +349,16 @@ Part 4 has no mapping requirement to match: its 6.2.10.7-1 judges the values a `
 for none, and its corpus carries Type 3 fonts whose glyph names are their own — a reading that applied the 2u
 clause to part 4 refused five conforming part 4 files before the profile was told apart.
 
+The seventh (0) reads the last four. A **string that stops inside a two-byte code** reads as the reference
+validator reads it: the bytes the string does not state are `0xFF`, so `(#)` under `Identity-H` is the code
+`0x23FF`, and its CID 9215 is one the program of 4,998 glyphs carries nothing for (2b `6-2-11-4-1-t02-fail-e`
+and its part 4 twin). An **extension schema** a source's packet declares is carried into the packet a profile
+writes when a packet the writer keeps — a page's own — states a property of it, written fresh around the schema
+entries that are kept: `6-6-2-3-2-t01-pass-b/-d` state a page property whose schema only the document's packet
+declares, while `6-6-2-3-3-t01..t04-fail-*` and `6-7-8-t05..t07-fail-a` are documents whose malformed
+declaration nothing else uses and which the writer drops with the packet it replaces. Parts 1 and 4 carry none:
+part 1 judges the declaration's own form (6.7.8) and part 4 does not read it.
+
 The over-refusals that went were clauses the preflight read more strictly than the profile states, each checked
 against the rule text in `veraPDF-validation-profiles` and against the corpus file that passes:
 
@@ -381,12 +391,11 @@ those bytes), an **action type no part lists** (the rule is a whitelist; the cor
 dictionary with a `/D` or `/R`** entry (6.3.3-2), a **button whose normal appearance is a single stream**
 (6.3.3-3), and the 6.1.13 bounds of the **object streams and content streams** above.
 
-What is left is 4 files in two groups. One is the code a page paints in a **two-byte CMap that the string does
-not complete** (`6-2-11-4-1-t02-fail-e` in 2b and its part 4 twin `6-2-10-4-1-t02-fail-e`): a one-byte string
-`(#)` under `Identity-H` reads as the code `0x23FF` there and as the code `0x23` here, and its CIDs, widths and
-`.notdef` reference follow from that reading. The other two are the XMP extension-schema pair
-`6-6-2-3-2-t01-pass-b/-d` in 2b: our own output is what the reference validator rejects there, and the rule
-(6.6.2.3.2) reads the schema a file describes its extension properties with.
+Nothing in the corpus is left: the preflight's answer and the reference validator's agree on all 2,074 files.
+What the analysis still does not read is stated rather than implied — the Unicode value a character
+collection's own table gives a CID, so a composite font with a CMap that names one and no `/ToUnicode` map is
+left unjudged, and a schema declaration's own soundness, which the writer carries or drops as the packet that
+uses it needs it.
 
 Of the 15 over-refusals that remain, two shapes account for most: a document that already conforms but cannot be
 rewritten into a conforming file (a signed part 2 document whose digest covers the whole file, and an object no

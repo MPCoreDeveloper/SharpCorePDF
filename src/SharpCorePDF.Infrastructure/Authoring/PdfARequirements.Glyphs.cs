@@ -277,6 +277,15 @@ internal static partial class PdfARequirements
                 code = (code << 8) | span[offset + index];
             }
 
+            // A string that stops inside a code — one byte of a two-byte CMap — reads as the reference
+            // validator reads it: the bytes the string does not state are 0xFF. The corpus carries the
+            // shape as "(#)" under Identity-H, which is the code 0x23FF to veraPDF (6-2-11-4-1-t02-fail-e
+            // and its part 4 twin) and the code 0x23 to a reader that drops the byte.
+            for (var index = consumed; index < font.CodeLength; index++)
+            {
+                code = (code << 8) | 0xFF;
+            }
+
             use.Any.Add(code);
 
             if (renderMode != 3)

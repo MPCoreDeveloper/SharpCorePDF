@@ -30,9 +30,9 @@ version that was published on 2026-12-11.
 
 - **The PDF/A preflight refuses what the reference validator refuses, and stops refusing documents that
   conform.** Measured with veraPDF 1.30.4 over the pinned corpus (`bb75f4f`, 2,074 files, five profiles) on
-  2026-12-25: false successes 148 → **4** (1b 0, 2b 3, 2u 0, 3b 0, 4 1) and over-refusals 32 → **15**
-  (1b 4, 2b 3, 2u 0, 3b 0, 4 8), with no fault, crash or timeout. The `--max-false-success` ratchet in
-  `robustness.yml` is 4; `docs/validation.md` records the table and the list of clauses that remain.
+  2026-12-25: false successes 148 → **0** and over-refusals 32 → **15** (1b 4, 2b 3, 2u 0, 3b 0, 4 8), with no
+  fault, crash or timeout. The `--max-false-success` ratchet in `robustness.yml` is 0; `docs/validation.md`
+  records the table and what the analysis still leaves unread.
   - **The rules the analysis did not read** took 98 to 23, each one measured against the reference validator
     and its corpus:
     - the **embedding requirement** (6.2.11.4.1-1, part 1's 6.3.4-1) now follows the text-showing operators:
@@ -113,6 +113,17 @@ version that was published on 2026-12-11.
     - `PdfAArchivalChecksTests` grows from 103 to 110 tests: a subset's /CharSet complete and short, a TrueType
       differences array with `/A` and with `/grav`, a Type 3 font whose glyph names are and are not in the
       list under Level U, and an Identity-H font with no map in a Level U document.
+  - **The last four** took 4 to **0**, at the same 15 over-refusals:
+    - a **string that stops inside a two-byte code** reads as the reference validator reads it — the byte the
+      string does not state is `0xFF`, so `(#)` under `Identity-H` is the code `0x23FF` and its CID, width and
+      `.notdef` reference follow from that reading (2b `6-2-11-4-1-t02-fail-e` and its part 4 twin);
+    - an **extension schema** a source's XMP packet declares is carried into the packet a profile writes when a
+      packet the writer keeps — a page's own — states a property of it (6.6.2.3.1-1 on `6-6-2-3-2-t01-pass-b/-d`),
+      written fresh around the schema entries that are kept. A declaration nothing else uses is dropped and
+      parts 1 and 4 carry none, which leaves `6-6-2-3-3-t01..t04-fail-*` and `6-7-8-t05..t07-fail-a` conforming
+      on their own terms.
+    - `PdfAArchivalChecksTests` grows from 110 to 113 tests: a string that stops inside a two-byte code, and a
+      page that does and does not state a property of the declared schema.
   - **Two over-refusals of part 4 went with that**: a bookmark's `JavaScript` action and the embedded files a
     part 4 document is allowed to carry were both refused, because the analysis tested the list of actions
     parts 1 to 3 forbid where the clause is the whitelist each part states.

@@ -172,7 +172,13 @@ public sealed partial class PdfEditEngine
 
         if (profile is { } archival)
         {
-            WriteArchivalEntries(writer, catalog, archival, metadata, plan.Output.OutputIntent);
+            WriteArchivalEntries(
+                writer,
+                catalog,
+                archival,
+                metadata,
+                plan.Output.OutputIntent,
+                PdfAProfileRules.ReadsExtensionSchemas(archival) ? SourceExtensionSchemas(reader, source) : null);
         }
 
         return catalog;
@@ -187,18 +193,22 @@ public sealed partial class PdfEditEngine
     /// <param name="profile">The profile the document is written for.</param>
     /// <param name="metadata">The document information the packet mirrors.</param>
     /// <param name="outputIntent">The intent the caller supplied, or <see langword="null"/> for sRGB.</param>
+    /// <param name="extensionSchemas">The extension schema declarations of the source's packet, or <see langword="null"/>.</param>
     /// <remarks>
     /// The packet is never compressed, which PDF/A-1 requires and the later parts allow, and the output
     /// intent names the colour space the document states. Both replace whatever the source carried: a packet
     /// that describes a different document would contradict the information dictionary, and a copied intent
-    /// would describe a colour space the pages may not use.
+    /// would describe a colour space the pages may not use. What the packet keeps of the source is its
+    /// extension schema declarations, because a page's own metadata may state a property of the schema the
+    /// document's packet declares (6-6-2-3-2-t01-pass-b and -pass-d).
     /// </remarks>
     private static void WriteArchivalEntries(
         PdfWriter writer,
         PdfDictionary catalog,
         PdfAProfile profile,
         PdfMetadata metadata,
-        PdfOutputIntent? outputIntent)
+        PdfOutputIntent? outputIntent,
+        string? extensionSchemas)
     {
         ReadOnlyMemory<byte> profileData = outputIntent?.IccProfile ?? SRgbColorProfile.Bytes;
         var components = outputIntent?.NumberOfComponents ?? 3;
@@ -232,7 +242,7 @@ public sealed partial class PdfEditEngine
         var intentNumber = writer.AllocateObject();
         writer.WriteObject(intentNumber, intent);
 
-        var packet = XmpPacket.Build(profile, metadata);
+        var packet = XmpPacket.Build(profile, metadata, extensionSchemas);
         var metadataNumber = writer.AllocateObject();
 
         writer.WriteObject(
@@ -243,6 +253,73 @@ public sealed partial class PdfEditEngine
 
         catalog.Set("OutputIntents", new PdfArray([new PdfReference(intentNumber, 0)]));
         catalog.Set("Metadata", new PdfReference(metadataNumber, 0));
+    }
+
+    /// <summary>Reads the extension schema declarations the source's packet states for the packets it keeps.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="source">The catalog of the source, or <see langword="null"/>.</param>
+    /// <returns>The declaration as XML, or <see langword="null"/> when no kept packet needs one.</returns>
+    /// <remarks>
+    /// The packet a profile writes replaces the source's, and a page's own metadata is copied as it stands: a
+    /// page that states a property of a schema the document's packet declares needs that declaration to stay,
+    /// or the property is defined by no schema at all — which is what veraPDF refuses on 6-6-2-3-2-t01-pass-b
+    /// and -pass-d. A declaration nothing else uses is not carried: the corpus carries documents whose own
+    /// metadata uses a malformed schema (6-6-2-3-3-t01..t04-fail-*), and dropping both the property and its
+    /// declaration conforms where carrying the declaration would not.
+    /// </remarks>
+    private static string? SourceExtensionSchemas(PdfFileReader reader, PdfDictionary? source)
+    {
+        if (source?.Get("Metadata") is not { } value || reader.Resolve(value) is not PdfStream stream)
+        {
+            return null;
+        }
+
+        var catalogNumber = value is PdfReference reference ? reference.ObjectNumber : -1;
+
+        try
+        {
+            return XmpPacket.ExtensionSchemas(
+                PdfFilters.Decode(stream, reader.SourceName, reader.Options.MaxDecodedStreamBytes),
+                KeptMetadataPackets(reader, catalogNumber));
+        }
+        catch (Exception exception) when (exception is PdfSourceFormatException or PdfUnsupportedFeatureException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Reads the metadata streams of a source other than the catalog's own.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="catalogNumber">The object number of the catalog's metadata stream, or <c>-1</c> when it is a direct object.</param>
+    /// <returns>The packets, as the source states them, which the writer copies as they stand.</returns>
+    private static List<byte[]> KeptMetadataPackets(PdfFileReader reader, long catalogNumber)
+    {
+        var packets = new List<byte[]>();
+
+        foreach (var number in reader.CrossReferenceTable.Entries.Keys)
+        {
+            if (number == catalogNumber)
+            {
+                continue;
+            }
+
+            try
+            {
+                if (reader.Resolve(new PdfReference(number, 0)) is not PdfStream candidate
+                    || candidate.Dictionary.GetName("Type") != "Metadata")
+                {
+                    continue;
+                }
+
+                packets.Add(PdfFilters.Decode(candidate, reader.SourceName, reader.Options.MaxDecodedStreamBytes));
+            }
+            catch (Exception exception) when (exception is PdfSourceFormatException or PdfUnsupportedFeatureException)
+            {
+                // An object this reader cannot decode states no packet a schema has to serve.
+            }
+        }
+
+        return packets;
     }
 
     /// <summary>Copies named destinations and embedded files from the source.</summary>
