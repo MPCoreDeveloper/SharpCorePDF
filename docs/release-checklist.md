@@ -13,13 +13,13 @@ symbols story" — so the gate reads without it, and nothing here depends on a d
 
 ## Where the repository stands, 2026-12-25
 
-The table below is the `1.0.0` baseline, kept as it was written. **`1.11.0` is the newest version on
-nuget.org, pushed on 2026-12-15** (run `49643772415`, tag `v1.11.0` on `ff1a3ae`); **`1.12.0` is cut in the
-tree on 2026-12-25 and not yet published** — the tag and the publish are the owner's step. `1.9.0` never reached
+The table below is the `1.0.0` baseline, kept as it was written. **`1.12.0` is the newest version on
+nuget.org, pushed on 2026-12-25** (run `51839493224`, tag `v1.12.0` on `9cf7576`); `1.11.0` was pushed on
+2026-12-15 (run `49643772415`, tag `v1.11.0` on `ff1a3ae`). `1.9.0` never reached
 the feed: its tag was created locally on 2026-12-10 and never pushed, and `publish.yml` runs on a tag push
 or on a manual dispatch, so nothing ran for it — everything it held ships inside `1.10.0`. The sections
 below record how each version reached the feed rather than what the tree holds now; the
-[`G1–G9 at 1.12.0`](#g1g9-at-1120-cut-2026-12-25) section is the current one.
+[`G1–G9 at 1.12.0`](#g1g9-at-1120-cut-and-published-2026-12-25) section is the current one.
 
 | Fact | State |
 | --- | --- |
@@ -724,7 +724,7 @@ What is deliberately not in this version, and is tracked rather than implied:
   `ImageFilterVariantUnsupported`, which names the form rather than leaving the caller to guess.
 - **`JBIG2Decode`** remains a pass-through, the other half of the limit parity row 14 names.
 
-## G1–G9 at `1.12.0` (cut, 2026-12-25)
+## G1–G9 at `1.12.0` (cut and published, 2026-12-25)
 
 This version brings the PDF/A preflight to agreement with the reference validator on its whole corpus.
 Measured with veraPDF 1.30.4 over the pinned corpus (`bb75f4f`, 2,074 files, five profiles) on 2026-12-25:
@@ -750,12 +750,16 @@ and `PdfLayoutOptions.IncludeImages`) now default to `false`, which is the state
 | G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.12.0] - 2026-12-25`, written in the same commit as the bump, and `PackageReleaseNotes` in `src/Directory.Build.props` carries the summary onto all five package pages |
 | G4 — symbols and reproducible binaries | **Yes, mechanism unchanged since 2026-11-14** | five `.nupkg`, four `.snupkg`; the `reproducible` CI job packs the same commit twice and compares every entry; code signing is still not done |
 | G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the policy and the secret live on nuget.org and in the repository settings; `1.12.0` needs no new subject |
-| G6 — a dry run on the commit to be tagged | **Not run** | the owner's step, after `ci.yml` and `compliance.yml` finish on the commit the tag points at |
-| G7 — the tag equals `<Version>` | **In the tree — no tag yet** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.12.0` / `1.12.0.0`; the annotated tag is the owner's step |
-| G8 — the packages reach the feed | **Not yet** | `publish.yml` runs on the tag push; the feed still reads `1.11.0`, and the publish record joins this list the way the `1.11.0` one did |
+| G6 — a dry run on the commit to be tagged | **Yes, 2026-12-25 — `publish: false`, run `51839072711`** | dispatched on `main` at `9cf7576`, the commit whose analysis is the newest on `main`; sonar-gate, build, both test legs, pack and the package check all `success`, and the local-feed handshake pushed all five `.nupkg` into the runner's feed, with the two nuget.org push steps correctly `skipped` |
+| G7 — the tag equals `<Version>` | **Yes — `v1.12.0` on `9cf7576`, `<Version>` 1.12.0** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.12.0` / `1.12.0.0`; the tag is annotated, its message is `SharpCorePDF 1.12.0`, it was pushed on 2026-12-25, and `publish.yml` re-checks the match against `<Version>` before it packs anything |
+| G8 — the packages reach the feed | **Yes, 2026-12-25 — run `51839493224` pushed all five, and an install from the feed works** | five `PUT …/api/v2/package` answered `201 Created` and "Your package was pushed", one per id at `1.12.0`, and four `PUT …/api/v2/symbolpackage` answered the same for the `.snupkg` set; the `v3-flatcontainer` indexes then read `1.12.0` for every id, one id at a time over a few minutes, which is NuGet validating a package after accepting it. A clean `net11.0` console app that referenced `SharpCorePDF 1.12.0` restored from the feed and ran: `PdfDocumentBuilder` wrote a 907-byte `%PDF-1.7` A4 page, `PdfDocumentReader` read it back as 1 page with 0 warnings, the assemblies reported `1.12.0.0`, and `Enum.IsDefined(PdfSignatureProblemKind.TimestampTrustUnsupported)` answered `True` |
 | G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release -p:TreatWarningsAsErrors=true` → 0 warnings, 0 errors; `dotnet test SharpCorePDF.slnx` **1,721 passed, 0 failed, 0 skipped** on each of `net10.0` and `net11.0`; the corpus measurement above was run on the tree and its report is the one `docs/validation.md` states; the manual is rebuilt as the `1.12.0` edition — 28 chapters, 130 pages, 245 bookmarks — and its own verifier reports `check: ok` |
 
-**Cut 2026-12-25, not yet published.** The manual is the `1.12.0` edition: `docs/SharpCorePDF-Manual-1.12.0.pdf`,
+**Published 2026-12-25.** Tag `v1.12.0` on `9cf7576`; `publish.yml` run `51839493224` pushed all five
+`.nupkg` and four `.snupkg` (`201 Created`, "Your package was pushed"), and the five `v3-flatcontainer`
+indexes read `1.12.0`. The cut commit is `675da3f`; the tag names `9cf7576`, one commit later, which turns
+the always-true condition SonarCloud reported in `CffFont` (S2583) into an early return, so the quality
+gate on `main` is green. The manual is the `1.12.0` edition: `docs/SharpCorePDF-Manual-1.12.0.pdf`,
 28 chapters, 130 pages, 245 bookmarks, built by `tools/SharpCorePDF.Manual` from the same sources (`check: ok`).
 Chapter 24 states the preflight's agreement with veraPDF and what it still does not read, the preface records
 `1.12.0` and what it added, and the `1.11.0` edition was removed from the tree as earlier editions were and
