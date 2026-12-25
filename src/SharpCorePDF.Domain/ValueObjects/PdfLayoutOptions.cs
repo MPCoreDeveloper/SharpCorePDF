@@ -65,7 +65,13 @@ public sealed record PdfLayoutOptions
     /// carries an image, and this release's exports describe text only: the flag is reserved for the image
     /// regions a later release places beside the text, and it adds nothing today.
     /// </summary>
-    public bool IncludeImages { get; init; } = true;
+    /// <remarks>
+    /// The default is <see langword="false"/> so that the record does not promise something it does not do:
+    /// a caller who reads the option back sees the state the engine is in. The member keeps its place on the
+    /// record so that the meaning of a layout option does not change under a caller when image regions
+    /// arrive; setting it to <see langword="true"/> today changes no result.
+    /// </remarks>
+    public bool IncludeImages { get; init; }
 
     /// <summary>
     /// Gets a value indicating whether a block that carries no letter and no digit is kept. Such a block is

@@ -76,4 +76,11 @@ public enum PdfSignatureProblemKind
     /// this problem is reported on was read and checked as usual.
     /// </summary>
     FormFieldTreeTooDeep,
+
+    /// <summary>
+    /// The caller asked for the time of an embedded timestamp to be checked, which this release does not
+    /// perform: the token's presence and readability are reported, the authority's own signature and the
+    /// anchors behind it are not, and the boundary is reported instead.
+    /// </summary>
+    TimestampTrustUnsupported,
 }

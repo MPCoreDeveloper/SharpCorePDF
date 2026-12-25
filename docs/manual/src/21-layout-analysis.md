@@ -76,14 +76,16 @@ Two flags on `PdfLayoutOptions` describe the parts of a page that draw something
 | Option | Default | What it decides |
 | --- | --- | --- |
 | `IncludeDecorations` | `true` | Whether a block that carries no letter and no digit is kept — a rule drawn as a run of hyphens, a lone bullet, a separator |
-| `IncludeImages` | `true` | Reserved: image regions are not part of a block, and this release's exports describe text only, so the flag adds nothing today |
+| `IncludeImages` | `false` | Reserved: image regions are not part of a block, and this release's exports describe text only, so the flag adds nothing today |
 
 A caller that indexes prose sets `IncludeDecorations = false` and gets only what a reader reads. A caller
 that reproduces a page's text as a reader would see it keeps the default, because a separator between two
 sections is part of what the page says.
 
 `IncludeImages` is stated now and honoured later. It is in the released API so that the meaning of a layout
-option does not change under a caller when image regions arrive; today it changes no result.
+option does not change under a caller when image regions arrive; today it changes no result. Its default is
+`false`, which is the state the engine is in: a record that answers `true` to a question it does not act on
+reads like a promise, and this one is a placeholder.
 
 ## Comparing two readings
 

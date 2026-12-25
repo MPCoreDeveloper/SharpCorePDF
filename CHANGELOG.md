@@ -26,8 +26,23 @@ version that was published on 2026-12-11.
 
 ## [Unreleased]
 
+### Added
+
+- **`PdfSignatureProblemKind.TimestampTrustUnsupported`, so a caller who asks for a timestamp to be checked
+  is told that it was not.** `PdfTrustOptions.CheckTimestampTrust` defaulted to `true` while nothing read
+  it: a signature carrying a token was reported as time-stamped, and a reader of the options could believe
+  the authority's signature and its anchors had been verified. Asking for that check now yields one
+  `TimestampTrustUnsupported` problem per signature that carries a token, and no check is made — the same
+  shape `AllowOnlineRevocationCheck` already has, so the boundary is named instead of assumed. The member is
+  appended as value 14, so no existing member changes its number.
+
 ### Changed
 
+- **The two options that did nothing no longer read like promises.** `PdfTrustOptions.CheckTimestampTrust`
+  and `PdfLayoutOptions.IncludeImages` both defaulted to `true` and both had no effect. They now default to
+  `false`, which is the state the engine is in: image regions are still not part of a block or of an export,
+  and a timestamp's time is still not verified here. Both keep their place on their records so the shape does
+  not change when the behaviour arrives; chapter 21 and chapter 23 of the manual say the same.
 - **A warning is an error, and the SDK this repository builds with is stated.** `TreatWarningsAsErrors` is
   on for the four packages (`src/Directory.Build.props`) and repeated on the solution build in `ci.yml`,
   `publish.yml` and `codeql.yml`, so a warning added in `tests/`, `examples/` or `tools/` fails the run the

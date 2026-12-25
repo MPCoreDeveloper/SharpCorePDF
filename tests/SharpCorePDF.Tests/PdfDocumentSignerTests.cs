@@ -249,7 +249,7 @@ public sealed class PdfDocumentSignerTests
     [Fact]
     public async Task Embeds_the_timestamp_token_the_caller_supplies()
     {
-        var provider = new StubTimestampProvider();
+        var provider = new SigningFixtures.StubTimestampProvider();
         var options = SigningFixtures.Options(Certificate) with { TimestampProvider = provider };
 
         using var content = new MemoryStream(SigningFixtures.BuildDocument(), writable: false);
@@ -275,7 +275,7 @@ public sealed class PdfDocumentSignerTests
         Assert.True(validation.Signer.HasTimestamp);
         Assert.Equal(PdfSignatureIntegrity.Valid, validation.Integrity);
         Assert.Empty(validation.Problems);
-        Assert.Contains(StubTimestampProvider.TokenHex, text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(SigningFixtures.StubTimestampProvider.TokenHex, text, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -414,29 +414,4 @@ public sealed class PdfDocumentSignerTests
                 cancellationToken: TestContext.Current.CancellationToken));
     }
 
-    /// <summary>
-    /// A timestamp authority that answers from memory: the token is a CMS <c>ContentInfo</c> whose content
-    /// type is <c>signedData</c>, which is all a reader needs to call the signature time-stamped. The real
-    /// authority, and the authority of its signature over the token, are the caller's problem — the library
-    /// never opens a socket and never claims to have checked one.
-    /// </summary>
-    private sealed class StubTimestampProvider : IPdfTimestampProvider
-    {
-        /// <summary>The token this authority hands out, in the hex a PDF string carries it in.</summary>
-        public const string TokenHex = "301106092A864886F70D010702A00430020500";
-
-        /// <summary>Gets the digests this authority was asked to stamp.</summary>
-        public List<(byte[] Digest, PdfHashAlgorithm HashAlgorithm)> Requests { get; } = [];
-
-        /// <inheritdoc/>
-        public Task<ReadOnlyMemory<byte>> GetTimestampTokenAsync(
-            ReadOnlyMemory<byte> digest,
-            PdfHashAlgorithm hashAlgorithm,
-            CancellationToken cancellationToken = default)
-        {
-            Requests.Add((digest.ToArray(), hashAlgorithm));
-
-            return Task.FromResult<ReadOnlyMemory<byte>>(Convert.FromHexString(TokenHex));
-        }
-    }
 }

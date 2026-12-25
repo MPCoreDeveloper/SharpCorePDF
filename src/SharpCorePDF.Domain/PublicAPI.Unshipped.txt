@@ -1,1 +1,2 @@
 #nullable enable
+SharpCorePDF.Domain.ValueObjects.PdfSignatureProblemKind.TimestampTrustUnsupported = 14 -> SharpCorePDF.Domain.ValueObjects.PdfSignatureProblemKind

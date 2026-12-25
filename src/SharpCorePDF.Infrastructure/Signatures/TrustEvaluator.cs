@@ -16,7 +16,9 @@ namespace SharpCorePDF.Infrastructure.Signatures;
 /// Nothing here touches the network. Certificate downloads are disabled on the policy and revocation is
 /// checked only from data the signature carries, which is why asking for an online check yields a problem
 /// instead of a request. The chain of an embedded timestamp token is likewise not built: this release reports
-/// that a token is present, and leaves deciding whether to trust its authority to the caller.
+/// that a token is present, and asking for its trust to be checked with
+/// <see cref="PdfTrustOptions.CheckTimestampTrust"/> yields
+/// <see cref="PdfSignatureProblemKind.TimestampTrustUnsupported"/> rather than a check that did not happen.
 /// </para>
 /// </remarks>
 internal static class TrustEvaluator
@@ -41,6 +43,13 @@ internal static class TrustEvaluator
             problems.Add(new PdfSignatureProblem(
                 PdfSignatureProblemKind.OnlineRevocationUnsupported,
                 "No revocation check was made online: this release makes no network call during validation, so only revocation data embedded in the signature is available."));
+        }
+
+        if (trust.CheckTimestampTrust && cms is { HasTimestamp: true })
+        {
+            problems.Add(new PdfSignatureProblem(
+                PdfSignatureProblemKind.TimestampTrustUnsupported,
+                $"The timestamp of '{fieldName}' was not verified: this release reports that the signature carries a token and that the token could be read, and does not build the chain of the timestamp authority, so the moment it states is the caller's to judge."));
         }
 
         if (cms?.Certificate is not { } certificate)

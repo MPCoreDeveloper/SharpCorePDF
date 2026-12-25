@@ -149,10 +149,12 @@ signature: the exception surfaces with the field it was for and no revision is w
 that only looks signed cannot be produced.
 
 The token is embedded, not checked. Verifying a TSA's own signature over it needs trust anchors this
-release does not accept, so `PdfTrustOptions.CheckTimestampTrust` has no effect yet and
-`PdfSignatureInfo.HasTimestamp` reports only that a token is there — one that cannot be read as a CMS
-structure becomes a `TimestampInvalid` problem, which is a statement about the token's shape and not
-about its time.
+release does not accept, so `PdfSignatureInfo.HasTimestamp` reports only that a token is there — one that
+cannot be read as a CMS structure becomes a `TimestampInvalid` problem, which is a statement about the
+token's shape and not about its time. `PdfTrustOptions.CheckTimestampTrust` therefore defaults to `false`;
+setting it to `true` yields a `TimestampTrustUnsupported` problem on every signature that carries a token
+and makes no check, which is the same shape `AllowOnlineRevocationCheck` has: a boundary the library names
+rather than a check a caller might assume happened.
 
 ## Validating
 

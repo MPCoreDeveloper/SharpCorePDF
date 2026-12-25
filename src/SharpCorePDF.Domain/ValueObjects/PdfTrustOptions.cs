@@ -33,10 +33,20 @@ public sealed record PdfTrustOptions
 
     /// <summary>Gets a value indicating whether the time of an embedded timestamp is itself checked.</summary>
     /// <remarks>
-    /// Reserved for the release that verifies tokens. This one embeds the caller's token and reports one it
-    /// cannot read as <see cref="PdfSignatureProblemKind.TimestampInvalid"/>, but it verifies neither the
-    /// signature of the authority nor the anchors behind it, so the value has no effect yet. It is here so
-    /// that the options record keeps its shape when that check arrives.
+    /// <para>
+    /// Not implemented in this release, and the default says so: a signature that carries a token is reported
+    /// as time-stamped, and a token that cannot be read as a CMS structure becomes
+    /// <see cref="PdfSignatureProblemKind.TimestampInvalid"/>, which is a statement about the token's shape
+    /// and not about its time. Verifying the authority's own signature over the token needs trust anchors
+    /// this release does not accept.
+    /// </para>
+    /// <para>
+    /// Setting this to <see langword="true"/> therefore yields a
+    /// <see cref="PdfSignatureProblemKind.TimestampTrustUnsupported"/> problem on every signature that
+    /// carries a token, and no check is made — the same shape
+    /// <see cref="AllowOnlineRevocationCheck"/> has, so a caller who asks for a check that does not happen is
+    /// told rather than left to assume it happened.
+    /// </para>
     /// </remarks>
-    public bool CheckTimestampTrust { get; init; } = true;
+    public bool CheckTimestampTrust { get; init; }
 }

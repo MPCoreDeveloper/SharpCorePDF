@@ -162,6 +162,43 @@ public sealed class PdfDocumentSignatureValidatorTests
     }
 
     /// <summary>
+    /// Asking for the time of a timestamp to be checked reports the boundary, exactly as the online revocation
+    /// check does: the token is read and its presence is reported, its authority is not verified, and the
+    /// caller is told that rather than left to assume the moment was checked.
+    /// </summary>
+    [Fact]
+    public async Task Reports_a_request_to_check_the_time_of_a_timestamp_without_checking_it()
+    {
+        var signed = await SigningFixtures.SignAsync(
+            SigningFixtures.BuildDocument(),
+            SigningFixtures.Options(Certificate) with { TimestampProvider = new SigningFixtures.StubTimestampProvider() });
+        var validation = Assert.Single(await SigningFixtures.ValidateAsync(
+            signed,
+            new PdfTrustOptions { ExtraRoots = [Certificate], CheckTimestampTrust = true }));
+
+        Assert.Equal(PdfTrustResult.Trusted, validation.Trust);
+        Assert.Equal(PdfSignatureIntegrity.Valid, validation.Integrity);
+        Assert.Contains(validation.Problems, problem => problem.Kind == PdfSignatureProblemKind.TimestampTrustUnsupported);
+    }
+
+    /// <summary>
+    /// The default does not claim a check it does not make: a signature that carries a timestamp reports no
+    /// problem of its own, so a caller who never asked for the time to be checked is not handed a boundary.
+    /// </summary>
+    [Fact]
+    public async Task Reports_no_timestamp_problem_unless_the_check_is_asked_for()
+    {
+        var signed = await SigningFixtures.SignAsync(
+            SigningFixtures.BuildDocument(),
+            SigningFixtures.Options(Certificate) with { TimestampProvider = new SigningFixtures.StubTimestampProvider() });
+        var validation = Assert.Single(await SigningFixtures.ValidateAsync(signed));
+
+        Assert.True(validation.Signer.HasTimestamp);
+        Assert.Equal(PdfSignatureIntegrity.Valid, validation.Integrity);
+        Assert.DoesNotContain(validation.Problems, problem => problem.Kind == PdfSignatureProblemKind.TimestampTrustUnsupported);
+    }
+
+    /// <summary>
     /// Trust and integrity answer different questions: a document changed after signing is still reported as
     /// signed by a certificate the caller trusts.
     /// </summary>
