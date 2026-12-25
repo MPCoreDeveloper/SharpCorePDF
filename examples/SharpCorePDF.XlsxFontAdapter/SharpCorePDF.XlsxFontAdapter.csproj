@@ -33,6 +33,20 @@
 
   <ItemGroup>
     <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <!--
+      ClosedXML 0.105.1 states a floor, not a ceiling: DocumentFormat.OpenXml [3.1.1, 4.0.0) and
+      ExcelNumberFormat 1.1.0 or later. Restore takes the lowest version a range allows, so the two
+      transitive packages sat at 3.1.1 and 1.1.0 - and OpenXml.Framework 3.1.1 dragged
+      System.IO.Packaging 8.0.1 with it - while the prototype beside this example already ran
+      DocumentFormat.OpenXml 3.5.1. These two are the current versions inside ClosedXML's own ranges, so
+      nothing here is a fork of its contract; SixLabors.Fonts is deliberately not pinned, because
+      ClosedXML caps it below 3.0.0 and the latest 3.2.1 would be a downgrade, not an update.
+    -->
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
+    <PackageReference Include="ExcelNumberFormat" Version="1.2.0" />
+    <!-- OpenXml.Framework 3.5.1 asks for System.IO.Packaging 10.0.2 as a floor; 11.0.1 is the servicing
+         line of the framework this example targets, and the same pin sits in the OpenXml prototype. -->
+    <PackageReference Include="System.IO.Packaging" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>

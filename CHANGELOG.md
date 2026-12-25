@@ -35,6 +35,16 @@ version that was published on 2026-12-11.
   hold. `global.json` pins SDK `11.0.101` with `rollForward: latestFeature` instead of leaving the version
   to whichever SDK a runner or a workstation happens to have installed; the 10.0 band stays installed
   because the net10.0 app host comes from it, not from the SDK that drives the build.
+- **The two XLSX examples stop resolving their transitive packages at a floor.** ClosedXML 0.105.1 states
+  `DocumentFormat.OpenXml [3.1.1, 4.0.0)` and `ExcelNumberFormat 1.1.0` or later, and NuGet takes the
+  lowest version a range allows, so both examples ran `DocumentFormat.OpenXml 3.1.1` and
+  `ExcelNumberFormat 1.1.0` while the prototype beside them already named `3.5.1`. They now pin
+  `DocumentFormat.OpenXml 3.5.1`, `ExcelNumberFormat 1.2.0` and `System.IO.Packaging 11.0.1`, which stays
+  inside ClosedXML's own ranges. `SixLabors.Fonts` is left alone on purpose: ClosedXML caps it below
+  3.0.0, so the 3.2.1 that `dotnet package list --outdated` reports would be a downgrade. Both examples
+  still write their three workbooks and `docs/tools/validate-xlsx.py` passes on both. Nothing here ships:
+  both projects are `IsPackable=false`, and the four packages keep their zero third-party runtime
+  dependencies.
 
 ## [1.11.0] - 2026-12-15
 

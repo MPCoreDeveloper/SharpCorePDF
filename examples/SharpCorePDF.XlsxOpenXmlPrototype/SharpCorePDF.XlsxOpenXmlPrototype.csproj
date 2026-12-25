@@ -29,6 +29,9 @@
 
   <ItemGroup>
     <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
+    <!-- DocumentFormat.OpenXml 3.5.1 asks for System.IO.Packaging 10.0.2 as a floor; 11.0.1 is the
+         servicing line of the framework this example targets, and the adapter pins it the same way. -->
+    <PackageReference Include="System.IO.Packaging" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>
