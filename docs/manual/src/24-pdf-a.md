@@ -162,15 +162,19 @@ conformance is established by an external validator.
 The analysis looks for the features this writer cannot repair. It is not a validator and it does not
 read every rule of ISO 19005: a document with a violation it does not look for is written, and the
 `PdfAProfileWritten` warning says conformance is established elsewhere. How far that reaches is measured, not
-claimed. `docs/validation.md` records the result of converting the veraPDF test corpus — documents that each break
-one clause, and documents that each pass one — and judging every result with veraPDF 1.30.4, with the counts
-per profile and the clauses that remain: the Level U Unicode character-map rules, the font-program content
-rules, metadata extension schemas, permissions dictionaries and the values that need the program's own tables.
-What the analysis reads covers image, form, reference and PostScript XObject entries, halftone transfer
-functions, `Separation` and `DeviceN` colorant consistency and the 32-colorant limit, simple-font widths,
-TrueType encodings and cmap tables, predefined and embedded CMaps, Type 3 glyph operators and the syntax
-bounds of 6.1.6 and 6.1.13. `robustness.yml` repeats the measurement weekly and fails when the number of
-conversions veraPDF rejects rises.
+claimed. `docs/validation.md` records the result of converting the veraPDF test corpus — 2,074 documents that
+each break one clause, or each pass one — and judging every result with veraPDF 1.30.4: on 2026-12-25, with the
+five profiles, no converted document of the corpus was rejected by the validator and 15 conforming ones were
+refused, and what the analysis still does not read — the Unicode value a character collection's own table
+gives a CID — is recorded there clause by clause. What the analysis reads covers the embedding requirement as
+the text-showing operators state it, named resources, the output intent's profile and its agreement with an
+`ICCBased` space, rendering intents, overprint mode 1, device colour in Type 3 glyph procedures, the `/CharSet`
+and `/CIDSet` of a subset, glyph names read through the Adobe Glyph List, the JPEG 2000 header boxes,
+`ToUnicode` values of zero or a byte order mark, the syntax inside content streams, the image, form, reference
+and PostScript XObject entries, halftone transfer functions, `Separation` and `DeviceN` colorant consistency
+and the 32-colorant limit, simple-font widths, TrueType encodings and cmap tables, predefined and embedded
+CMaps, Type 3 glyph operators, part 4's own clauses and an embedded file's own conformance. `robustness.yml`
+repeats the measurement weekly and fails when a conversion veraPDF rejects appears.
 
 ## Archival edits
 

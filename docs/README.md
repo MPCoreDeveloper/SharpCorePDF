@@ -9,7 +9,7 @@ long-form reference for the API.
 - **[API map](api-map.md)** — one screen, from "what you want to do" to the port, the chapter and a runnable example.
 - **[Capability scorecard](parity.md)** — what ships versus PDFsharp and PdfPig, row by row.
 - **[Workflows](workflows.md)** — what each CI workflow proves, and what a red run means.
-- **[Test inventory](test-inventory.md)** — what the 1,660 tests cover and why the repeated names are not duplicates.
+- **[Test inventory](test-inventory.md)** — what the 1,721 tests cover and why the repeated names are not duplicates.
 - **[Roadmap and feature history](history/roadmap.md)** — the eight workstreams and what each left behind.
 - The [manual](#the-manual) below is the long-form reference; the [ADRs](adr/README.md) record the decisions.
 
@@ -18,21 +18,21 @@ long-form reference for the API.
 The [cloud-cost page](cloud-savings.md) states what the measured allocation and CPU time mean for a cloud
 bill, with the tariff left as a value to replace.
 
-- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.11.0.pdf)** — 130 pages, A4, with a
+- **[Read or download the manual as a PDF](SharpCorePDF-Manual-1.12.0.pdf)** — 130 pages, A4, with a
   linked contents page and PDF bookmarks.
 - **Read the chapters as Markdown** in [`manual/src`](manual/src). Each file is one chapter, and the
-  file-name order is the chapter order. This edition describes `1.11.0`. Chapters 16 to 19 were written
+  file-name order is the chapter order. This edition describes `1.12.0`. Chapters 16 to 19 were written
   while `1.1.0` was the package on the feed, and their heads used to say which part of their surface it
   already carried — the annotation writer and the form model shipped there, while the form writer, the
   text layouter and the JPEG, BMP and GIF readers are what `1.2.0` added. They now describe the surface as
-  it stands. Earlier editions (`1.10.0` back to `1.0.0`) were removed from the tree to keep it small — they
+  it stands. Earlier editions (`1.11.0` back to `1.0.0`) were removed from the tree to keep it small — they
   were about 48 MB of binaries that change nothing — and remain in the repository history at the commit that
   shipped each one. Only the current edition ships in `docs/`, and the chapter numbers are kept so a
   cross-reference survives across editions. The PDF and the Markdown are in step: this edition includes the
   diagnostics report in Chapter 8 — where `JPXDecode` and `JBIG2Decode` decode to pixels — the stationery
-  section in Chapter 14, the remaining PDF/A preflight limits in Chapter 24, Chapter 26 (fonts) and Chapter 27
-  (the image decoders and the bounds for untrusted input), and it is rebuilt before a release with
-  (`dotnet run --project .\tools\SharpCorePDF.Manual`).
+  section in Chapter 14, the PDF/A preflight followed to the end of the reference validator's corpus in
+  Chapter 24, Chapter 26 (fonts) and Chapter 27 (the image decoders and the bounds for untrusted input), and
+  it is rebuilt before a release with (`dotnet run --project .\tools\SharpCorePDF.Manual`).
 
 | Chapter | What it covers |
 | --- | --- |

@@ -70,9 +70,9 @@
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
 
-    <Version>1.11.0</Version>
-    <AssemblyVersion>1.11.0.0</AssemblyVersion>
-    <FileVersion>1.11.0.0</FileVersion>
+    <Version>1.12.0</Version>
+    <AssemblyVersion>1.12.0.0</AssemblyVersion>
+    <FileVersion>1.12.0.0</FileVersion>
     <Authors>MPCoreDeveloper</Authors>
     <Company>SharpCorePDF</Company>
     <Product>SharpCorePDF</Product>
@@ -88,7 +88,7 @@
       consumer reads before downloading. It stays a pointer rather than a copy: the changelog is the
       detail, and two copies of the same notes drift the moment one of them is edited.
     -->
-    <PackageReleaseNotes>1.11.0 - The image readers finish their work and the PDF/A preflight reads the remaining limits. JBIG2Decode now decodes MMR and arithmetic generic regions (templates 0-3, with and without typical prediction), arithmetic symbol dictionaries and text regions, generic refinement, several regions composed onto the page and /DecodeParms /JBIG2Globals to Gray8, held to jbig2dec on 14 committed fixtures; JPXDecode decodes the inverse 5/3 and 9/7 wavelets over every decomposition level, the inverse RCT and ICT colour transforms and the lossy path within the two-level tolerance, and names every codestream outside its subset with PdfWarningKind.ImageFilterVariantUnsupported; and the PDF/A conversion checks the image, form, reference and PostScript XObject entries, halftone transfer functions, Separation and DeviceN colorant consistency and the 32-colorant limit, simple-font widths, TrueType encodings and cmap tables, predefined and embedded CMaps, Type 3 glyph operators, and the syntax bounds of 6.1.6 and 6.1.13, with the remaining gaps recorded in docs/validation.md. One enum member, PdfWarningKind.ImageFilterVariantUnsupported, moves from unshipped to shipped; nothing else on the surface changes shape. Details: https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>1.12.0 - The PDF/A preflight agrees with the reference validator on its whole corpus. Measured with veraPDF 1.30.4 over the pinned corpus (2,074 files, five profiles) on 2026-12-25: false successes 148 -> 0 and over-refusals 32 -> 15, with no fault, crash or timeout. The analysis now reads the clauses it never tested - the embedding requirement as the text-showing operators state it, named resources, the output intent's profile and the /N of an ICCBased stream, part 4's copy of the intent's or blending profile, rendering intents, overprint mode 1, device colour in Type 3 glyph procedures, the /CharSet and /CIDSet of a subset, glyph names through the Adobe Glyph List (PdfGlyphList, BSD-3-Clause, notice in NOTICE), the JPEG 2000 header boxes, ToUnicode values of zero or a byte order mark, the syntax inside content streams, the clauses of part 4 itself (PresSteps, HTO, the keys of an additional-actions dictionary, LZWDecode, an embedded file's own conformance) - and refuses fewer conforming files: the whitelist each part states takes the place of a blacklist, part 1's own implementation limits apply, and a zero-size annotation rectangle, a Link and a Popup need no appearance. A new PdfSignatureProblemKind.TimestampTrustUnsupported tells a caller who asks for a timestamp to be checked that it was not, and the two options that had no effect - PdfTrustOptions.CheckTimestampTrust and PdfLayoutOptions.IncludeImages - now default to false, which is the state the engine is in. Pack now validates against the package nuget.org last served, the whole solution builds with warnings as errors, and the independent validators move to their current releases. One enum member, PdfSignatureProblemKind.TimestampTrustUnsupported, moves from unshipped to shipped; nothing else on the surface changes shape. Details: https://github.com/MPCoreDeveloper/SharpCorePDF/blob/main/CHANGELOG.md</PackageReleaseNotes>
   </PropertyGroup>
 
   <!--

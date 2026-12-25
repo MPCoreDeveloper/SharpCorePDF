@@ -11,14 +11,15 @@ Story and epic numbers below come from the project's internal plan, which is not
 one of them is described where it is cited — "the story that narrows the shipped leg", "the changelog and
 symbols story" — so the gate reads without it, and nothing here depends on a document a reader cannot open.
 
-## Where the repository stands, 2026-12-15
+## Where the repository stands, 2026-12-25
 
 The table below is the `1.0.0` baseline, kept as it was written. **`1.11.0` is the newest version on
-nuget.org, pushed on 2026-12-15** (run `49643772415`, tag `v1.11.0` on `ff1a3ae`). `1.9.0` never reached
+nuget.org, pushed on 2026-12-15** (run `49643772415`, tag `v1.11.0` on `ff1a3ae`); **`1.12.0` is cut in the
+tree on 2026-12-25 and not yet published** — the tag and the publish are the owner's step. `1.9.0` never reached
 the feed: its tag was created locally on 2026-12-10 and never pushed, and `publish.yml` runs on a tag push
 or on a manual dispatch, so nothing ran for it — everything it held ships inside `1.10.0`. The sections
 below record how each version reached the feed rather than what the tree holds now; the
-[`G1–G9 at 1.11.0`](#g1g9-at-1110-cut-and-published-2026-12-15) section is the current one.
+[`G1–G9 at 1.12.0`](#g1g9-at-1120-cut-2026-12-25) section is the current one.
 
 | Fact | State |
 | --- | --- |
@@ -722,6 +723,53 @@ What is deliberately not in this version, and is tracked rather than implied:
   `specs/006-jpx-decode/tasks.md` T014–T016. A codestream that needs them is refused with
   `ImageFilterVariantUnsupported`, which names the form rather than leaving the caller to guess.
 - **`JBIG2Decode`** remains a pass-through, the other half of the limit parity row 14 names.
+
+## G1–G9 at `1.12.0` (cut, 2026-12-25)
+
+This version brings the PDF/A preflight to agreement with the reference validator on its whole corpus.
+Measured with veraPDF 1.30.4 over the pinned corpus (`bb75f4f`, 2,074 files, five profiles) on 2026-12-25:
+false successes 148 → 0 and over-refusals 32 → 15, with no fault, crash or timeout (`docs/validation.md`
+records the table). The clauses it reads now are the ones it never tested — the embedding requirement as the
+text-showing operators state it, named resources, the output intent's profile and the `/N` of an `ICCBased`
+stream, part 4's copy of the intent's or blending profile, rendering intents, overprint mode 1, device colour
+in Type 3 glyph procedures, the `/CharSet` and `/CIDSet` of a subset, glyph names through the Adobe Glyph
+List (the one third-party table in the tree, BSD-3-Clause, notice in `NOTICE`), the JPEG 2000 header boxes,
+`ToUnicode` values of zero or a byte order mark, the syntax inside content streams, part 4's own clauses and
+an embedded file's own conformance — and it refuses fewer conforming files: the whitelist each part states
+takes the place of a blacklist, part 1's own limits apply, and a zero-size annotation rectangle, a Link and a
+Popup need no appearance. No public member is added; one enum member,
+`PdfSignatureProblemKind.TimestampTrustUnsupported`, moves from `PublicAPI.Unshipped.txt` to
+`PublicAPI.Shipped.txt` in this commit. Two options that had no effect (`PdfTrustOptions.CheckTimestampTrust`
+and `PdfLayoutOptions.IncludeImages`) now default to `false`, which is the state the engine is in.
+
+| Gate | State at `1.12.0` (in the working tree) | Evidence |
+| --- | --- | --- |
+| G0 — the id | **Closed** | the five ids are unchanged since `1.0.0`; `1.12.0` adds a version to ids the project already owns |
+| G1 — the surface has stopped moving | **Yes** | `PdfSignatureProblemKind.TimestampTrustUnsupported = 14` moved from `SharpCorePDF.Domain/PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt` in this commit, so every `PublicAPI.Unshipped.txt` is back to `#nullable enable`; `RS0016`/`RS0017` are build errors and the Release build is 0 warnings, 0 errors |
+| G2 — the shipped leg | **Unchanged: both legs ship** | every layer carries `lib/net10.0` and `lib/net11.0`; `dotnet build .\SharpCorePDF.slnx -c Release -p:TreatWarningsAsErrors=true` is clean on both |
+| G3 — notes a consumer can read | **Yes** | `CHANGELOG.md` holds `## [1.12.0] - 2026-12-25`, written in the same commit as the bump, and `PackageReleaseNotes` in `src/Directory.Build.props` carries the summary onto all five package pages |
+| G4 — symbols and reproducible binaries | **Yes, mechanism unchanged since 2026-11-14** | five `.nupkg`, four `.snupkg`; the `reproducible` CI job packs the same commit twice and compares every entry; code signing is still not done |
+| G5 — trusted publishing and `NUGET_USERNAME` | **Unchanged, outside the tree** | the policy and the secret live on nuget.org and in the repository settings; `1.12.0` needs no new subject |
+| G6 — a dry run on the commit to be tagged | **Not run** | the owner's step, after `ci.yml` and `compliance.yml` finish on the commit the tag points at |
+| G7 — the tag equals `<Version>` | **In the tree — no tag yet** | `<Version>`, `AssemblyVersion` and `FileVersion` are `1.12.0` / `1.12.0.0`; the annotated tag is the owner's step |
+| G8 — the packages reach the feed | **Not yet** | `publish.yml` runs on the tag push; the feed still reads `1.11.0`, and the publish record joins this list the way the `1.11.0` one did |
+| G9 — the quality gate on the tree | **Green on the tree** | `dotnet build SharpCorePDF.slnx -c Release -p:TreatWarningsAsErrors=true` → 0 warnings, 0 errors; `dotnet test SharpCorePDF.slnx` **1,721 passed, 0 failed, 0 skipped** on each of `net10.0` and `net11.0`; the corpus measurement above was run on the tree and its report is the one `docs/validation.md` states; the manual is rebuilt as the `1.12.0` edition — 28 chapters, 130 pages, 245 bookmarks — and its own verifier reports `check: ok` |
+
+**Cut 2026-12-25, not yet published.** The manual is the `1.12.0` edition: `docs/SharpCorePDF-Manual-1.12.0.pdf`,
+28 chapters, 130 pages, 245 bookmarks, built by `tools/SharpCorePDF.Manual` from the same sources (`check: ok`).
+Chapter 24 states the preflight's agreement with veraPDF and what it still does not read, the preface records
+`1.12.0` and what it added, and the `1.11.0` edition was removed from the tree as earlier editions were and
+stays in the repository history at the commit that shipped it.
+
+What is deliberately not in this version, and is tracked rather than implied:
+
+- **The two things the PDF/A preflight still does not read** — the Unicode value a character collection's own
+  table gives a CID (a composite font whose CMap names one and states no `/ToUnicode` map is left unjudged) and
+  a schema declaration's own soundness (the writer carries or drops a declaration as the packet that uses it
+  needs it) — are recorded in `docs/validation.md` beside the 15 conforming corpus files the analysis still
+  refuses; the veraPDF false-success ratchet stands at 0.
+- **The image-reader limits `1.11.0` named** — the JBIG2 and JPEG 2000 forms that are reported as
+  `ImageFilterVariantUnsupported` rather than decoded — are unchanged.
 
 ## G1–G9 at `1.11.0` (cut and published, 2026-12-15)
 

@@ -2768,3 +2768,4 @@ SharpCorePDF.Domain.ValueObjects.PdfAProfile.PdfA4 = 6 -> SharpCorePDF.Domain.Va
 SharpCorePDF.Domain.ValueObjects.PdfWarningKind.PdfAFeatureRepaired = 68 -> SharpCorePDF.Domain.ValueObjects.PdfWarningKind
 SharpCorePDF.Domain.ValueObjects.PdfWarningKind.FormPaintLimitExceeded = 69 -> SharpCorePDF.Domain.ValueObjects.PdfWarningKind
 SharpCorePDF.Domain.ValueObjects.PdfWarningKind.ImageFilterVariantUnsupported = 70 -> SharpCorePDF.Domain.ValueObjects.PdfWarningKind
+SharpCorePDF.Domain.ValueObjects.PdfSignatureProblemKind.TimestampTrustUnsupported = 14 -> SharpCorePDF.Domain.ValueObjects.PdfSignatureProblemKind
