@@ -244,6 +244,17 @@ did not accept MacRoman — were corrected, with targeted re-checks leaving the 
 figure above: the run fails when the count of false successes rises above it. Lower it in the change that lowers
 the count.
 
+**After the stream-payload slice** (2026-12-25, in the tree and not yet measured): the 6.1.13 bounds now also
+read what no scan of a file's bytes can see. `PdfASyntaxChecks` scans the decoded payload of every object stream
+— the byte scan skips anything behind a `stream` keyword, and the writer flattens an object stream into ordinary
+objects, so a number outside the bounds used to reach the result unchecked — and `PdfAContentChecks` bounds the
+numbers of every content stream it already walks, page, form, appearance and Type 3 procedure alike. Three tests
+pin it (`Refuses_a_content_stream_that_states_a_number_outside_the_bounds`,
+`Refuses_a_number_outside_the_bounds_inside_an_object_stream` and the control
+`Converts_a_page_inside_an_object_stream_whose_numbers_are_inside_the_bounds`). **The ratchet is deliberately
+still 148**: the number in this page is a measurement, and this slice has not been measured. The first weekly run
+after the merge reports the new count, and the ratchet is lowered in the change that records it.
+
 ## How the checks were calibrated
 
 A check that never fails proves nothing, so each was shown to fail on purpose before it was trusted:

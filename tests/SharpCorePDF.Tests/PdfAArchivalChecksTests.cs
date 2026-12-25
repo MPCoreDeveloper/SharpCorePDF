@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 using SharpCorePDF.Domain.ReadModels;
 using SharpCorePDF.Domain.ValueObjects;
@@ -681,6 +682,111 @@ public sealed class PdfAArchivalChecksTests
         Assert.Contains(integerResult.UnsatisfiedRequirements, requirement => requirement.Contains("32-bit range", StringComparison.Ordinal));
         Assert.Contains(nestingResult.UnsatisfiedRequirements, requirement => requirement.Contains("deeper than 28", StringComparison.Ordinal));
         Assert.Contains(boxResult.UnsatisfiedRequirements, requirement => requirement.Contains("page boundary", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A number outside the bounds 6.1.13 sets is refused wherever the stream that states it keeps it: a scan
+    /// of the file's bytes skips every stream, so a page whose content is compressed hides the number from it.
+    /// </summary>
+    [Fact]
+    public async Task Refuses_a_content_stream_that_states_a_number_outside_the_bounds()
+    {
+        var (result, _) = await ConvertAsync(
+            Plain("5000000000 0 0 5000000000 0 0 cm 10 10 50 50 re f"),
+            PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("6.1.13", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The same bound reaches the objects inside an object stream: what it holds is PDF syntax behind a filter,
+    /// and the writer flattens it into ordinary objects, so the number would reach the result unchecked.
+    /// </summary>
+    [Fact]
+    public async Task Refuses_a_number_outside_the_bounds_inside_an_object_stream()
+    {
+        var (result, _) = await ConvertAsync(ObjectStreamPage("/UserUnit 5000000000"), PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("signed 32-bit range", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A page that lives in an object stream with numbers inside the bounds is converted, so the refusal above
+    /// is about the number and not about where the page is stored.
+    /// </summary>
+    [Fact]
+    public async Task Converts_a_page_inside_an_object_stream_whose_numbers_are_inside_the_bounds()
+    {
+        var (result, _) = await ConvertAsync(ObjectStreamPage("/Rotate 0"), PdfAProfile.PdfA2B);
+
+        Assert.True(result.IsWritten);
+        Assert.Empty(result.UnsatisfiedRequirements);
+    }
+
+    /// <summary>
+    /// Builds a PDF 1.5 file whose page lives inside an object stream behind a cross-reference stream, so every
+    /// number the page states is behind a filter and invisible to a scan of the file's bytes.
+    /// </summary>
+    /// <param name="pageEntries">The entries of the page dictionary.</param>
+    /// <returns>The bytes of the document.</returns>
+    private static byte[] ObjectStreamPage(string pageEntries)
+    {
+        var inner = Encoding.Latin1.GetBytes(
+            $"3 0 << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 6 0 R {pageEntries} >>");
+        var packed = PdfBuilder.Compress(inner);
+        var output = new MemoryStream();
+        var offsets = new Dictionary<int, long>();
+        var table = new byte[7 * 6];
+
+        void Write(string value) => output.Write(Encoding.Latin1.GetBytes(value));
+
+        void Object(int number, string dictionary, byte[]? stream = null)
+        {
+            offsets[number] = output.Position;
+            Write($"{number} 0 obj\n{dictionary}\n");
+
+            if (stream is not null)
+            {
+                Write("stream\n");
+                output.Write(stream);
+                Write("\nendstream\n");
+            }
+
+            Write("endobj\n");
+        }
+
+        void Row(int number, byte type, long field)
+        {
+            table[number * 6] = type;
+            BinaryPrimitives.WriteUInt32BigEndian(table.AsSpan((number * 6) + 1, 4), (uint)field);
+        }
+
+        Write("%PDF-1.5\n");
+        Object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+        Object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+        Object(4, $"<</Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /Length {packed.Length} >>", packed);
+        Object(6, "<< /Length 3 >>", "q Q"u8.ToArray());
+
+        // One row per object, /W [1 4 1]: a type byte, a 32-bit field and a byte. Entry 0 is free; 1, 2, 4 and 6
+        // are in use; 3 lives in object stream 4; 5 is this stream itself.
+        table[5] = 0xFF;
+        Row(1, 0x01, offsets[1]);
+        Row(2, 0x01, offsets[2]);
+        Row(3, 0x02, 4);
+        Row(4, 0x01, offsets[4]);
+        Row(5, 0x01, output.Position);
+        Row(6, 0x01, offsets[6]);
+
+        Object(5, $"<</Type /XRef /Size 7 /W [1 4 1] /Root 1 0 R /Length {table.Length} >>", table);
+        Write($"startxref\n{offsets[5]}\n%%EOF\n");
+
+        return output.ToArray();
     }
 
     private static PdfAConversionOptions Options() => new()

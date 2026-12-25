@@ -233,6 +233,7 @@ internal static class PdfAContentChecks
         var colourSpaces = reader.ResolveDictionary(resources?.Get("ColorSpace"));
         var nesting = 0;
         var tooDeep = false;
+        var outOfBounds = false;
 
         foreach (var operation in PdfContentScanner.Scan(data, reader.SourceName))
         {
@@ -243,6 +244,11 @@ internal static class PdfAContentChecks
                 undefined.Add(name);
                 continue;
             }
+
+            // Every operand of a defined operator is a number the stream states, and the bounds apply to it
+            // however the stream is stored: content inside a compressed stream never reaches a scan of the
+            // file's bytes.
+            outOfBounds |= operation.Numbers.Any(PdfASyntaxChecks.IsOutsideNumberBounds);
 
             switch (name)
             {
@@ -297,6 +303,11 @@ internal static class PdfAContentChecks
         {
             unsatisfied.Add(
                 $"{where} nests q/Q pairs deeper than 28 levels, which ISO 19005-2 6.1.13 forbids.");
+        }
+
+        if (outOfBounds)
+        {
+            unsatisfied.Add($"{where} {PdfASyntaxChecks.ContentNumberMessage}.");
         }
 
         foreach (var undefinedOperator in undefined)
@@ -376,11 +387,25 @@ internal static class PdfAContentChecks
                     continue;
                 }
 
-                foreach (var operation in PdfContentScanner.Scan(data, reader.SourceName)
-                    .Where(operation => !Operators.Contains(operation.Operator) && !Literals.Contains(operation.Operator)))
+                var numbersOutOfBounds = false;
+
+                foreach (var operation in PdfContentScanner.Scan(data, reader.SourceName))
+                {
+                    if (!Operators.Contains(operation.Operator) && !Literals.Contains(operation.Operator))
+                    {
+                        unsatisfied.Add(
+                            $"the Type3 glyph procedure '{procedure.Key}' of font '{entry.Key}' used by {where} uses the operator '{operation.Operator}', which ISO 32000 does not define; {PdfAProfileRules.Name(profile)} forbids it.");
+
+                        continue;
+                    }
+
+                    numbersOutOfBounds |= operation.Numbers.Any(PdfASyntaxChecks.IsOutsideNumberBounds);
+                }
+
+                if (numbersOutOfBounds)
                 {
                     unsatisfied.Add(
-                        $"the Type3 glyph procedure '{procedure.Key}' of font '{entry.Key}' used by {where} uses the operator '{operation.Operator}', which ISO 32000 does not define; {PdfAProfileRules.Name(profile)} forbids it.");
+                        $"the Type3 glyph procedure '{procedure.Key}' of font '{entry.Key}' used by {where} {PdfASyntaxChecks.ContentNumberMessage}.");
                 }
             }
         }

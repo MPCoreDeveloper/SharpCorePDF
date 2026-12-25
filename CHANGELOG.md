@@ -28,6 +28,15 @@ version that was published on 2026-12-11.
 
 ### Added
 
+- **The 6.1.13 bounds now reach the numbers inside streams.** `PdfASyntaxChecks` scans the decoded payload of
+  every object stream: the byte scan skips everything behind a `stream` keyword, and the writer flattens an
+  object stream into ordinary objects, so an integer outside the signed 32-bit range used to travel from a
+  compressed object into the result unchecked. `PdfAContentChecks` bounds the numbers of every content stream it
+  already walks — page, form XObject, appearance and Type 3 glyph procedure — so a page that paints with a
+  number outside the bounds is refused before a byte is written instead of being written and rejected by a
+  validator afterwards. No public member changes. `docs/validation.md` records that the `--max-false-success`
+  ratchet stays at 148 until the weekly robustness run measures the new count, because a count this page states
+  is a measurement and this slice has not been measured.
 - **`PdfSignatureProblemKind.TimestampTrustUnsupported`, so a caller who asks for a timestamp to be checked
   is told that it was not.** `PdfTrustOptions.CheckTimestampTrust` defaulted to `true` while nothing read
   it: a signature carrying a token was reported as time-stamped, and a reader of the options could believe

@@ -1,4 +1,5 @@
 using System.Globalization;
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure.Pdf;
 
@@ -12,6 +13,10 @@ internal static class PdfASyntaxChecks
     private const double MaxReal = 3.403e38;
     private const double MinNonZeroReal = 1.175e-38;
 
+    /// <summary>The sentence a content stream's out-of-bounds number is reported with.</summary>
+    internal const string ContentNumberMessage =
+        "states a number outside the bounds ISO 19005-2 6.1.13 sets for PDF numbers: integers in the signed 32-bit range, and reals between 1.175 x 10^-38 and 3.403 x 10^38";
+
     /// <summary>Checks the raw PDF syntax bounds and page boundaries of a document.</summary>
     /// <param name="reader">The source document.</param>
     /// <param name="profile">The profile the document would be written for.</param>
@@ -22,6 +27,7 @@ internal static class PdfASyntaxChecks
         {
             var issues = new SortedSet<string>(StringComparer.Ordinal);
             Scan(reader.Data, issues);
+            ScanObjectStreams(reader, issues);
 
             foreach (var issue in issues)
             {
@@ -31,6 +37,70 @@ internal static class PdfASyntaxChecks
 
         CheckPageBoxes(reader, unsatisfied);
     }
+
+    /// <summary>
+    /// Scans the object streams, whose payload no scan of the file's bytes can see.
+    /// </summary>
+    /// <remarks>
+    /// The byte scan skips every stream, and an object stream is one: the objects inside it are compressed,
+    /// or at least behind a <c>stream</c> keyword, so a number it holds is invisible there. What it holds is
+    /// ordinary PDF syntax and the same bounds apply. The writer flattens the objects of an object stream into
+    /// ordinary objects, so a number outside the bounds is written into the result as a plain number and an
+    /// independent validator sees it there — which is why the source has to be refused before anything is
+    /// written rather than after.
+    /// </remarks>
+    /// <param name="reader">The source document.</param>
+    /// <param name="issues">The set that receives what the scan finds.</param>
+    private static void ScanObjectStreams(PdfFileReader reader, SortedSet<string> issues)
+    {
+        var containers = new SortedSet<long>();
+
+        foreach (var entry in reader.CrossReferenceTable.Entries.Values)
+        {
+            if (entry.Type == XrefEntryType.Compressed)
+            {
+                containers.Add(entry.Offset);
+            }
+        }
+
+        foreach (var container in containers)
+        {
+            if (reader.Resolve(container) is not PdfStream stream)
+            {
+                continue;
+            }
+
+            byte[] decoded;
+
+            try
+            {
+                decoded = PdfFilters.Decode(stream, reader.SourceName, reader.Options.MaxDecodedStreamBytes);
+            }
+            catch (Exception exception) when (exception is PdfSourceFormatException or PdfUnsupportedFeatureException)
+            {
+                // A stream the engine cannot decode is a requirement of its own, reported by the read; a
+                // number inside it is not a second finding this scan can make.
+                continue;
+            }
+
+            Scan(decoded, issues);
+        }
+    }
+
+    /// <summary>Reports whether one number a content stream states is outside the bounds ISO 19005-2 6.1.13 sets.</summary>
+    /// <param name="value">The number, as the content scanner read it.</param>
+    /// <returns><see langword="true"/> when the number is outside the bounds.</returns>
+    /// <remarks>
+    /// The content scanner reads every operand as a double, so the form of its token is gone and the two bounds
+    /// collapse into one: a magnitude above the signed 32-bit range is reported whether the token stated an
+    /// integer or a real, because a real that large is not a number a page states and the integer bound is the
+    /// tighter of the two.
+    /// </remarks>
+    internal static bool IsOutsideNumberBounds(double value) =>
+        double.IsNaN(value)
+        || double.IsInfinity(value)
+        || Math.Abs(value) > int.MaxValue
+        || (value != 0d && Math.Abs(value) < MinNonZeroReal);
 
     private static void Scan(byte[] data, SortedSet<string> issues)
     {
