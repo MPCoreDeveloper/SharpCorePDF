@@ -145,12 +145,14 @@ jobs:
       # are installed rather than assumed because the hosted images can lag a release, and the .NET 10 band
       # is there because the SDK layout carries the net10.0 host pack and runtime: with 11.0 alone the
       # solution's RID-less net10.0 leg dies with MSB3030 (obj/Release/net10.0/apphost not found) and the
-      # net10.0 test run has nothing to start on. global.json pins no SDK version, so the newest SDK builds.
+      # net10.0 test run has nothing to start on. global.json pins 11.0.101 with rollForward latestFeature,
+      # so the newest 11.x band the runner installs builds; the 10.0 band stays because MSB3030 is about the
+      # net10.0 host pack, not about which SDK drives the build.
       - name: Install the .NET SDKs
         uses: ./.github/actions/dotnet-sdks
 
       - name: Build
-        run: dotnet build ./SharpCorePDF.slnx -c Release
+        run: dotnet build ./SharpCorePDF.slnx -c Release -p:TreatWarningsAsErrors=true
 
       # Both legs, per README: the RID-less net10.0 leg of some SDK builds skips the app host that
       # the test project needs, so the net10.0 run names a runtime.

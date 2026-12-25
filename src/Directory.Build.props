@@ -26,6 +26,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <WarningsAsErrors>nullable;RS0016;RS0017</WarningsAsErrors>
+
+    <!--
+      Every warning is an error. The four packages build with 0 warnings today, so the gate costs nothing
+      to hold and a warning cannot be added by a change that nobody reads the log of. The list above stays
+      because those three are errors even in a consumer's build; this one is the repository's own bar, and
+      it is repeated on the solution build in ci.yml so tests/, examples/ and tools/ are held to it too.
+    -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

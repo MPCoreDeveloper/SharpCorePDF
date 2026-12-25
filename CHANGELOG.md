@@ -24,6 +24,18 @@ nothing ran for it and the feed stayed at `1.8.0`. The entry below is kept becau
 is real and it is what the tree held that day; the content reaches the feed inside `1.10.0`, which is the
 version that was published on 2026-12-11.
 
+## [Unreleased]
+
+### Changed
+
+- **A warning is an error, and the SDK this repository builds with is stated.** `TreatWarningsAsErrors` is
+  on for the four packages (`src/Directory.Build.props`) and repeated on the solution build in `ci.yml`,
+  `publish.yml` and `codeql.yml`, so a warning added in `tests/`, `examples/` or `tools/` fails the run the
+  same way one in `src/` does. The tree builds with 0 warnings today, which is what makes the gate free to
+  hold. `global.json` pins SDK `11.0.101` with `rollForward: latestFeature` instead of leaving the version
+  to whichever SDK a runner or a workstation happens to have installed; the 10.0 band stays installed
+  because the net10.0 app host comes from it, not from the SDK that drives the build.
+
 ## [1.11.0] - 2026-12-15
 
 ### Added

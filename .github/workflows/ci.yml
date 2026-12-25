@@ -250,9 +250,11 @@ jobs:
           ./.tools/dotnet-sonarscanner begin "${args[@]}"
 
       # --no-incremental inside a scan session: the scanner's targets have to see every source file it
-      # analyses, and an incremental build is free to recompile nothing.
+      # analyses, and an incremental build is free to recompile nothing. TreatWarningsAsErrors is repeated
+      # on the command line so tests/, examples/ and tools/ are held to the bar src/Directory.Build.props
+      # sets for the four packages: a warning added anywhere in the solution is a red run.
       - name: Build
-        run: dotnet build ./SharpCorePDF.slnx -c Release --no-incremental
+        run: dotnet build ./SharpCorePDF.slnx -c Release --no-incremental -p:TreatWarningsAsErrors=true
 
       # One instrumented run rather than a plain one followed by a measured one: the collector has to wrap
       # the test host, so testing and then collecting would run the suite twice for one number. Nothing

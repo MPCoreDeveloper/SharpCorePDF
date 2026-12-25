@@ -63,7 +63,7 @@ jobs:
           queries: security-extended
 
       - name: Build
-        run: dotnet build ./SharpCorePDF.slnx -c Release --no-incremental
+        run: dotnet build ./SharpCorePDF.slnx -c Release --no-incremental -p:TreatWarningsAsErrors=true
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v3
