@@ -1,6 +1,6 @@
 # Workflows — what each one proves, and what a red run means
 
-Seven workflows run in this repository. This is the one-page index; the long reasoning lives in each file's header
+Eight workflows run in this repository. This is the one-page index; the long reasoning lives in each file's header
 comment and in [`README.md`](../README.md#continuous-integration). Read a run by asking what it answers, not by
 the colour of the badge.
 
@@ -13,6 +13,7 @@ the colour of the badge.
 | [`compliance.yml`](../.github/workflows/compliance.yml) | push to `main`, pull request, Mondays, dispatch | The archival documents the example writes really conform: veraPDF (pinned), PDFBox preflight and Ghostscript over them. Repeated weekly because a validator upgrade changes the answer without this library changing a byte. | A profile no longer conforms, or the pinned validator is missing below its required version. |
 | [`robustness.yml`](../.github/workflows/robustness.yml) | Tuesdays, dispatch | libFuzzer over the parser and every decoder, the veraPDF and pdf.js corpora one process per file, and the PDF/A writer judged by veraPDF over the veraPDF corpus — no crash, hang or unbounded allocation on untrusted input. | A fuzz target found a crash/hang, or a corpus document was mishandled. Reproduce with `-- replay`. |
 | [`mutation.yml`](../.github/workflows/mutation.yml) | Mondays, dispatch | Whether the suite would *notice* a line changing: Stryker mutates one thing at a time and reports killed / survived / not covered. `break-at` is 0, so it reports and does not gate. | Stryker could not finish (a sweep hit its time cap). A red run is **not** "the score dropped" — read the run summary and the artifact. |
+| [`perf.yml`](../.github/workflows/perf.yml) | Mondays, dispatch | The merge budgets of [`measurements.md`](measurements.md) still hold: `tools/SharpCorePDF.Measure` takes the rows and `docs/tools/check-perf-budget.py` answers on the two restated gates (at most 1 ms per extra source, allocations at most 2.5x the input bytes on the large rows) and on the throughput budget. | A gate of `check-perf-budget.py` failed on that runner. The numbers are wall-clock, so read the row and the artifact before treating it as a regression; the spread this harness shows is recorded in `measurements.md`. |
 
 The veraPDF installation that `compliance.yml` and `robustness.yml` both need is one composite action,
 [`.github/actions/install-verapdf/action.yml`](../.github/actions/install-verapdf/action.yml): the JDK, the

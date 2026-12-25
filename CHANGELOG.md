@@ -47,6 +47,16 @@ version that was published on 2026-12-11.
 
 ### Changed
 
+- **A weekly job now checks the merge budgets instead of leaving them to whoever reads the table.**
+  `perf.yml` runs `tools/SharpCorePDF.Measure --json` on a Monday and hands the reading to the new
+  `docs/tools/check-perf-budget.py`, which answers on the two gates `docs/measurements.md` restated — at most
+  1 ms per extra source and allocations at most 2.5× the input bytes — plus the throughput budget. The
+  allocation gate is asked of the rows whose input is at least 50 MB: on the 1 MB rows the ratio is the
+  per-source floor at work (`150 sources x 6.7 KB` allocates about nine times its input), so a ratio gate over
+  every row would gate the wrong quantity. A run on this workstation reads 0.58 ms per extra source over 150,
+  0.36 ms over ten, 1.11–1.28× allocated on the large rows and 511 MB/s, and every gate holds. The workflow
+  runs weekly rather than per pull request because the numbers are wall-clock on a shared runner;
+  `docs/workflows.md` indexes it as the eighth workflow.
 - **The mutation sweep can now fail below an agreed floor, and the WordExtractor fixtures that named its
   survivors are in the suite.** `mutation.yml` passes `mutation-summary.py --threshold` the
   `MUTATION_FLOOR` repository variable when it is set (with `pipefail`, so a lower score is a red run rather
