@@ -18,6 +18,9 @@
 #     declared to nobody, which is the mistake docs/adr/0002-new-code-coverage-1.1.0.md records for
 #     coverage: the number has to come from a measurement and be agreed, or it is furniture. The reading is
 #     written to the run summary and kept as an artifact, which is what such a floor would be derived from.
+#     The floor is therefore a repository variable, MUTATION_FLOOR, and the summary step passes it to
+#     `mutation-summary.py --threshold` only when it is set: unset, the sweep reports; set to the score a
+#     weekly reading produced, a lower score fails the job.
 #
 # The leg mutated is net11.0, the same leg ci.yml measures coverage on: `stryker-config.json` names the
 # target framework because every project multi-targets, and net10.0 would need a runtime identifier
@@ -154,6 +157,11 @@ jobs:
         if: always()
         env:
           LAYER: ${{ matrix.layer }}
+          # The floor, when one has been agreed. A repository variable rather than a number written here: a
+          # score entered before a sweep has recorded a baseline would be a number declared to nobody, which is
+          # the mistake the header of this file and docs/adr/0002 record. Leave it unset and the sweep only
+          # reports; set it to the score the first weekly reading produced and the job fails below it.
+          MUTATION_FLOOR: ${{ vars.MUTATION_FLOOR }}
         run: |
           report="artifacts/mutation/$LAYER/reports/mutation-report.json"
           if [ ! -f "$report" ]; then
@@ -164,7 +172,13 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          python3 docs/tools/mutation-summary.py "$report" --markdown --detail \
+          args=(--markdown --detail)
+          if [ -n "$MUTATION_FLOOR" ]; then
+            args+=(--threshold "$MUTATION_FLOOR")
+          fi
+          # pipefail, or the summary's exit code would be tee's and a score below the floor would read as green.
+          set -o pipefail
+          python3 docs/tools/mutation-summary.py "$report" "${args[@]}" \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The HTML report is what a person opens, the JSON is what the next tool reads and the log is what a

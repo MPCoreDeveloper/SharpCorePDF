@@ -253,7 +253,8 @@ def main(argv: list[str]) -> int:
         "--threshold",
         type=float,
         default=None,
-        help="fail below this mutation score in percent; nothing in this repository asks for one yet",
+        help="fail below this mutation score in percent; mutation.yml passes the MUTATION_FLOOR repository"
+        " variable when one has been agreed, and nothing is asked for until then",
     )
     parser.add_argument(
         "--compare",

@@ -47,6 +47,14 @@ version that was published on 2026-12-11.
 
 ### Changed
 
+- **The mutation sweep can now fail below an agreed floor, and the WordExtractor fixtures that named its
+  survivors are in the suite.** `mutation.yml` passes `mutation-summary.py --threshold` the
+  `MUTATION_FLOOR` repository variable when it is set (with `pipefail`, so a lower score is a red run rather
+  than `tee`'s exit code), and reports only while it is unset — a floor has to come from a recorded sweep,
+  which is the rule `docs/adr/0002` sets. `WordExtractorTests` adds six tests over the three shapes the scoped
+  reading recorded as survivors: two glyph sizes on one baseline, a baseline drift that equals the tolerance
+  and one that passes it, in both the raw and the page order, where the bound also decides whether a
+  right-to-left pair is reversed.
 - **A pack now checks itself against the package nuget.org last served.** `EnablePackageValidation` with
   `PackageValidationBaselineVersion 1.11.0` is on for the four layers (`src/Directory.Build.props`), so
   `dotnet pack` compares the assemblies, their target frameworks, the dependency groups and the contents with
