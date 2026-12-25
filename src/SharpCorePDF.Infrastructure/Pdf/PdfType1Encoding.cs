@@ -37,7 +37,25 @@ internal static class PdfType1Encoding
     /// The table, keyed by code, or <see langword="null"/> when the font embeds no Type1 program or its
     /// header states no encoding this library can read.
     /// </returns>
-    public static string?[]? TryRead(PdfFileReader reader, PdfDictionary fontDictionary)
+    public static string?[]? TryRead(PdfFileReader reader, PdfDictionary fontDictionary) =>
+        Read(reader, fontDictionary, names: false);
+
+    /// <summary>Reads the glyph names the built-in encoding of the Type1 program a font dictionary embeds states.</summary>
+    /// <param name="reader">The document.</param>
+    /// <param name="fontDictionary">The font dictionary.</param>
+    /// <returns>
+    /// The table of names, keyed by code, or <see langword="null"/> when the font embeds no Type1 program or
+    /// its header states no encoding this library can read.
+    /// </returns>
+    /// <remarks>
+    /// The clauses that read a glyph name — which glyph a code paints, and whether that name states a
+    /// character of the Adobe Glyph List — need the name rather than the character, so the header is read
+    /// both ways from one scan.
+    /// </remarks>
+    public static string?[]? TryReadNames(PdfFileReader reader, PdfDictionary fontDictionary) =>
+        Read(reader, fontDictionary, names: true);
+
+    private static string?[]? Read(PdfFileReader reader, PdfDictionary fontDictionary, bool names)
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(fontDictionary);
@@ -63,13 +81,19 @@ internal static class PdfType1Encoding
             return null;
         }
 
-        return Parse(bytes);
+        return names ? ParseNames(bytes) : Parse(bytes);
     }
 
     /// <summary>Parses the clear-text header of a Type1 program.</summary>
     /// <param name="program">The bytes of the program.</param>
     /// <returns>The table, or <see langword="null"/> when the header states no encoding.</returns>
-    internal static string?[]? Parse(byte[] program)
+    internal static string?[]? Parse(byte[] program) =>
+        ParseNames(program) is { } names ? Map(names) : null;
+
+    /// <summary>Parses the glyph names the clear-text header of a Type1 program states.</summary>
+    /// <param name="program">The bytes of the program.</param>
+    /// <returns>The table of names, or <see langword="null"/> when the header states no encoding.</returns>
+    internal static string?[]? ParseNames(byte[] program)
     {
         ArgumentNullException.ThrowIfNull(program);
 
@@ -85,7 +109,7 @@ internal static class PdfType1Encoding
         // A program that says its encoding is StandardEncoding states nothing of its own.
         if (header.Contains("StandardEncoding def", StringComparison.Ordinal))
         {
-            return PdfGlyphEncodings.TryGetBaseEncoding("StandardEncoding", out var standard)
+            return PdfGlyphEncodings.TryGetBaseGlyphNames("StandardEncoding", out var standard)
                 ? standard
                 : null;
         }
@@ -94,8 +118,9 @@ internal static class PdfType1Encoding
         var mapped = false;
         var index = 0;
 
-        // The header lists its encoding as "dup <code> /<glyph> put". Anything else on a dup line — a
-        // ".notdef" filler, a name this library does not know — leaves that code unmapped.
+        // The header lists its encoding as "dup <code> /<glyph> put". Every name a dup line states is kept,
+        // including a ".notdef" filler, which names no character and so is refused wherever a clause asks a
+        // code to state one.
         while ((index = header.IndexOf("dup ", index, StringComparison.Ordinal)) >= 0)
         {
             var cursor = index + 4;
@@ -133,13 +158,33 @@ internal static class PdfType1Encoding
                 cursor++;
             }
 
-            if (PdfGlyphEncodings.FromGlyphName(header[nameStart..cursor]) is { } text)
+            if (cursor > nameStart)
             {
-                table[code] = text.ToString();
+                table[code] = header[nameStart..cursor];
                 mapped = true;
             }
 
             index = cursor;
+        }
+
+        return mapped ? table : null;
+    }
+
+    /// <summary>Maps the names of a built-in encoding to the characters they state.</summary>
+    /// <param name="names">The table of names, keyed by code.</param>
+    /// <returns>The table of characters, or <see langword="null"/> when no name states a character.</returns>
+    private static string?[]? Map(string?[] names)
+    {
+        var table = new string?[names.Length];
+        var mapped = false;
+
+        for (var code = 0; code < names.Length; code++)
+        {
+            if (names[code] is { } name && PdfGlyphEncodings.FromGlyphName(name) is { } text)
+            {
+                table[code] = text.ToString();
+                mapped = true;
+            }
         }
 
         return mapped ? table : null;

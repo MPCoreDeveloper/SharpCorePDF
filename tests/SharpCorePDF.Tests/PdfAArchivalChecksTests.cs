@@ -1612,6 +1612,124 @@ public sealed class PdfAArchivalChecksTests
     }
 
     /// <summary>
+    /// A Type 1 subset's /CharSet lists the glyphs its page paints (part 1's 6.3.5-2, part 2's 6.2.11.4.2-1): the
+    /// reference validator reads the glyphs the content uses, not every glyph of the program.
+    /// </summary>
+    [Theory]
+    [InlineData("/CharSet (/A/B)", true)]
+    [InlineData("/CharSet (/A)", false)]
+    public async Task Holds_a_type_one_subset_to_the_char_set_its_page_paints(string charSet, bool written)
+    {
+        var source = ProgramDocument(
+            "BT /F1 12 Tf (AB) Tj ET",
+            "/Subtype /Type1C",
+            Cff(cidKeyed: false, (34, 600), (35, 500)),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /AAAAAA+Test /Encoding /WinAnsiEncoding /FirstChar 65 /LastChar 66 "
+            + "/Widths [600 500] /FontDescriptor 6 0 R >>",
+            Type1Descriptor(charSet));
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.Equal(written, result.IsWritten);
+
+        if (!written)
+        {
+            Assert.Contains(
+                result.UnsatisfiedRequirements,
+                requirement => requirement.Contains("omits the glyph", StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>
+    /// A non-symbolic TrueType font may name in /Differences only glyphs the Adobe Glyph List holds
+    /// (6.2.11.6-2, part 4's 6.2.10.6-2): the corpus carries a font whose single entry is <c>/grav</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("[65 /A]", true)]
+    [InlineData("[65 /A /grav]", false)]
+    public async Task Holds_a_true_type_differences_array_to_the_adobe_glyph_list(string differences, bool written)
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("BT /F1 12 Tf (A) Tj ET"));
+        builder.Add(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /Test /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding "
+            + $"/Differences {differences} >> /FirstChar 65 /LastChar 65 /Widths [700] /FontDescriptor 6 0 R >>");
+        builder.Add("<< /Type /FontDescriptor /FontName /Test /Flags 32 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 7 0 R >>");
+        builder.AddStream(string.Empty, File.ReadAllBytes(TestAssets.EmbeddedFont));
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var unsatisfied = new List<string>();
+        PdfARequirements.CheckGlyphs(Open(builder.Build(catalog)), PdfAProfile.PdfA2B, unsatisfied);
+
+        Assert.Equal(
+            written,
+            !unsatisfied.Any(requirement => requirement.Contains("Adobe Glyph List", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// A font without a /ToUnicode map reaches Unicode through its glyph names (6.2.11.7.2-1): a Level U
+    /// document whose Type 3 font names glyphs the Adobe Glyph List does not hold is refused.
+    /// </summary>
+    [Theory]
+    [InlineData("/alpha /beta", true)]
+    [InlineData("/square /triangle", false)]
+    public async Task Maps_the_codes_of_a_font_without_a_tounicode_map_through_its_glyph_names(string glyphs, bool written)
+    {
+        var first = glyphs.Split(' ')[0][1..];
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("BT /F1 12 Tf (ab) Tj ET"));
+        builder.Add(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] "
+            + $"/CharProcs << {first} 6 0 R >> /Encoding << /Type /Encoding /Differences [97 {glyphs}] >> "
+            + "/FirstChar 97 /LastChar 98 /Widths [600 500] /Resources << >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("500 0 0 0 500 600 d1 0 0 m 500 0 l 500 600 l f"));
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, _) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA2U);
+
+        Assert.Equal(written, result.IsWritten);
+
+        if (!written)
+        {
+            Assert.Contains(
+                result.UnsatisfiedRequirements,
+                requirement => requirement.Contains("no mechanism maps to a Unicode value", StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>An Identity-H font without a /ToUnicode map states no Unicode value at all (6.2.11.7.2-1).</summary>
+    [Fact]
+    public async Task Refuses_an_identity_cmap_font_without_a_tounicode_map_in_a_level_u_document()
+    {
+        var source = ProgramDocument(
+            "BT /F1 12 Tf <0009> Tj ET",
+            "/Subtype /CIDFontType0C",
+            Cff(cidKeyed: true, (41, 764)),
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding /Identity-H /DescendantFonts [6 0 R] >>",
+            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Test "
+            + "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R >>",
+            "<< /Type /FontDescriptor /FontName /Test /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 "
+            + "/Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile3 8 0 R >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2U);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("no mechanism maps to a Unicode value", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Builds a PDF 1.5 file whose page lives inside an object stream behind a cross-reference stream, so every
     /// number the page states is behind a filter and invisible to a scan of the file's bytes.
     /// </summary>

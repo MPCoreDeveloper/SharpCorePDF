@@ -60,7 +60,7 @@ is the owner's to fill, it says so instead of guessing.
 | --- | --- |
 | Project name | SharpCorePDF |
 | Description | Dependency-injection first, domain-driven PDF library for .NET 10 and .NET 11: merges whole documents or selected pages, with every PDF byte read and written in-house. *(This is the repository description, verbatim — the same sentence a visitor and a reviewer see.)* |
-| License | MIT. `LICENSE` at the root, `PackageLicenseExpression` = MIT, and GitHub reports SPDX `mit`. No third-party code is vendored, so there is nothing to reconcile. |
+| License | MIT. `LICENSE` at the root, `PackageLicenseExpression` = MIT, and GitHub reports SPDX `mit`. No third-party code is vendored; the one third-party table is the Adobe Glyph List (BSD-3-Clause), whose notice and licence text sit in `NOTICE`. |
 | Source | <https://github.com/MPCoreDeveloper/SharpCorePDF> |
 | Repository age | created 2026-10-15; 13 commits at `477f8e1` |
 | Packages | five: `SharpCorePDF` — the entry point, a meta-package with no assemblies of its own, which is the one to install — plus `SharpCorePDF.Domain`, `.Application`, `.Infrastructure`, `.DependencyInjection` |

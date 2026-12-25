@@ -472,44 +472,25 @@ internal static class PdfGlyphEncodings
 
     /// <summary>Resolves a glyph name to the character it names.</summary>
     /// <param name="name">The glyph name, without the leading slash.</param>
-    /// <returns>The character, or <see langword="null"/> when the name is not one this library knows.</returns>
+    /// <returns>The character, or <see langword="null"/> when the name states none this library can hold.</returns>
+    /// <remarks>
+    /// The name is read through the Adobe Glyph List (<see cref="PdfGlyphList"/>), which is the reading ISO
+    /// 19005-2 6.2.11.7.2 asks a name to have: a name the list does not hold either follows the
+    /// <c>uniXXXX</c>/<c>uXXXX</c> convention or states no character at all. A name that states more than one
+    /// character, or one outside the Basic Multilingual Plane, is no single character and reads as
+    /// <see langword="null"/> here.
+    /// </remarks>
     public static char? FromGlyphName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
 
-        if (name.Length == 1)
-        {
-            return name[0];
-        }
-
-        if (GlyphNames.TryGetValue(name, out var character))
-        {
-            return character;
-        }
-
-        if (name.StartsWith("uni", StringComparison.Ordinal)
-            && name.Length >= 7
-            && ushort.TryParse(
-                name.AsSpan(3, 4),
-                System.Globalization.NumberStyles.HexNumber,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out var codePoint))
-        {
-            return (char)codePoint;
-        }
-
-        if (name.StartsWith('u') && name.Length is >= 5 and <= 7
-            && ushort.TryParse(
-                name.AsSpan(1),
-                System.Globalization.NumberStyles.HexNumber,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out var shortCodePoint))
-        {
-            return (char)shortCodePoint;
-        }
-
-        return null;
+        return PdfGlyphList.UnicodeOf(name) is { Length: 1 } text ? text[0] : null;
     }
+
+    /// <summary>Determines whether a glyph name states a Unicode value in the Adobe Glyph List.</summary>
+    /// <param name="name">The glyph name, without the leading slash.</param>
+    /// <returns><see langword="true"/> when the name states one.</returns>
+    public static bool IsListedGlyphName(string name) => PdfGlyphList.IsKnown(name);
 
     /// <summary>Builds the <c>WinAnsiEncoding</c> table, which is Windows-1252.</summary>
     /// <returns>The table of 256 entries.</returns>

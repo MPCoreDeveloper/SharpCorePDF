@@ -30,9 +30,9 @@ version that was published on 2026-12-11.
 
 - **The PDF/A preflight refuses what the reference validator refuses, and stops refusing documents that
   conform.** Measured with veraPDF 1.30.4 over the pinned corpus (`bb75f4f`, 2,074 files, five profiles) on
-  2026-12-25: false successes 148 → **13** (1b 1, 2b 5, 2u 5, 3b 0, 4 2) and over-refusals 32 → **15**
+  2026-12-25: false successes 148 → **4** (1b 0, 2b 3, 2u 0, 3b 0, 4 1) and over-refusals 32 → **15**
   (1b 4, 2b 3, 2u 0, 3b 0, 4 8), with no fault, crash or timeout. The `--max-false-success` ratchet in
-  `robustness.yml` is 13; `docs/validation.md` records the table and the list of clauses that remain.
+  `robustness.yml` is 4; `docs/validation.md` records the table and the list of clauses that remain.
   - **The rules the analysis did not read** took 98 to 23, each one measured against the reference validator
     and its corpus:
     - the **embedding requirement** (6.2.11.4.1-1, part 1's 6.3.4-1) now follows the text-showing operators:
@@ -92,6 +92,27 @@ version that was published on 2026-12-11.
       own, a page's own CMYK intent under DeviceRGB, a `Separation` alternate that copies the blending profile,
       an `ActualText` in and out of the Private Use Area, an embedded text file and an embedded PDF with no
       binary comment against one of the part, and a TrueType code the encoding leaves unmapped.
+  - **The Adobe Glyph List** came in (`PdfGlyphList`, generated from `glyphlist.txt` and `zapfdingbats.txt` of
+    `adobe-type-tools/agl-aglfn`, BSD-3-Clause, whose notice and licence text sit in `NOTICE`), and with it the
+    clauses that read a glyph name took the last 13 to **4** (1b 0, 2b 3, 2u 0, 3b 0, 4 1) at the same 15
+    over-refusals:
+    - **Level U's mapping half** (6.2.11.7.2-1, the five files in 2u): a font without a /ToUnicode map still has
+      to give every code a Unicode value, through the glyph names its encoding, its differences or the
+      clear-text header of a Type 1 program state, read as the characters the list says they stand for. An
+      `Identity-H` font with no map has nothing, and neither has a symbolic TrueType program, whose codes its
+      own character map names by glyph and not by character. What this library cannot read is not refused: a
+      named encoding it does not carry (`MacExpertEncoding`), a code its program leaves unnamed, and a composite
+      font whose CMap names a character collection;
+    - the **/CharSet of a Type 1 subset** (part 1's 6.3.5-2, part 2's 6.2.11.4.2-1) has to list the glyphs its
+      page paints: the reference validator reads the glyphs the content uses, which the corpus states with a
+      conforming subset whose entry omits a glyph its program carries and its page does not paint;
+    - a non-symbolic TrueType font's **/Differences names** have to be ones the list holds (6.2.11.6-2, part
+      4's 6.2.10.6-2) — the corpus carries one whose single entry is `/grav` — and the glyph names a simple
+      font resolves now go through the same list, so a name that used to read as nothing (`parenlefttp`,
+      `eacute.sc`) reads as the character it states.
+    - `PdfAArchivalChecksTests` grows from 103 to 110 tests: a subset's /CharSet complete and short, a TrueType
+      differences array with `/A` and with `/grav`, a Type 3 font whose glyph names are and are not in the
+      list under Level U, and an Identity-H font with no map in a Level U document.
   - **Two over-refusals of part 4 went with that**: a bookmark's `JavaScript` action and the embedded files a
     part 4 document is allowed to carry were both refused, because the analysis tested the list of actions
     parts 1 to 3 forbid where the clause is the whitelist each part states.

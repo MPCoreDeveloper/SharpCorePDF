@@ -240,27 +240,27 @@ over-refusals (1b 10, 2b 7, 2u 1, 4 14); the three introduced by this slice — 
 unreferenced object, a PDF/A-1b q/Q nesting check where part 1 has no such limit, and a TrueType cmap check that
 did not accept MacRoman — were corrected, with targeted re-checks leaving the false-success count unchanged.
 
-`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 13, the
+`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 4, the
 figure measured below: the run fails when the count of false successes rises above it. Lower it in the change
 that lowers the count.
 
 **Measured again on 2026-12-25** — veraPDF 1.30.4, the pinned corpus (`bb75f4f`), all five profiles, 2,074 files,
-on a workstation. Five slices landed before it: the 6.1.13 bounds now read what no scan of a file's bytes can
+on a workstation. Six slices landed before it: the 6.1.13 bounds now read what no scan of a file's bytes can
 see (the decoded payload of every object stream, and the numbers of every content stream), the preflight was
 recut to what the reference validator actually tests, the font-program rules were read over the programs
-they used to pass over, the clauses the analysis did not read at all were read, and the clauses the corpus
-still had were read.
+they used to pass over, the clauses the analysis did not read at all were read, the clauses the corpus
+still had were read, and the Adobe Glyph List was brought in.
 
 | Profile | False successes | Over-refusals |
 | --- | ---: | ---: |
-| PDF/A-1b | 1 (was 17) | 4 (was 4) |
-| PDF/A-2b | 5 (was 32) | 3 (was 3) |
-| PDF/A-2u | 5 (was 8) | 0 (was 0) |
+| PDF/A-1b | 0 (was 17) | 4 (was 4) |
+| PDF/A-2b | 3 (was 32) | 3 (was 3) |
+| PDF/A-2u | 0 (was 8) | 0 (was 0) |
 | PDF/A-3b | 0 (was 0) | 0 (was 0) |
-| PDF/A-4 | 2 (was 41) | 8 (was 11) |
-| **all five** | **13 (was 98)** | **15 (was 18)** |
+| PDF/A-4 | 1 (was 41) | 8 (was 11) |
+| **all five** | **4 (was 98)** | **15 (was 18)** |
 
-No fault, crash or timeout. The ratchet above is this measurement. It came down in five steps. The first (139)
+No fault, crash or timeout. The ratchet above is this measurement. It came down in six steps. The first (139)
 was three rules driven by the per-part differences below: a part 1 **widget** must carry an appearance (6.9-2)
 even though no other part 1 annotation must, part 1 fixes the **DeviceN** colorant limit at eight where part 2
 allows thirty-two (6.1.12-9 against 6.1.13-9), and an **inline image** states a filter from ISO 32000-1's table —
@@ -328,6 +328,27 @@ where a symbolic font's code is left to its program's own character map — a fi
 unmapped code as `.notdef` refused six conforming part 4 files whose symbolic subsets paint the code 1, and the
 descriptor's symbolic flag is what separates them from `6-2-11-8-t01-fail-b`.
 
+The sixth (4) brings in the **Adobe Glyph List** (`PdfGlyphList`, generated from `glyphlist.txt` and
+`zapfdingbats.txt` of `adobe-type-tools/agl-aglfn` under the BSD-3-Clause licence the `NOTICE` file repeats) and
+with it the three clauses that read a glyph name. **Level U's mapping half** (6.2.11.7.2-1) asks a font without
+a `/ToUnicode` map to give every code a Unicode value anyway: through the names its encoding gives, its
+`/Differences`, or the clear-text header of the Type 1 program it embeds, each read as the characters the list
+says the name stands for. The five 2u files fail because no mechanism is left — a `Differences` name the list
+does not hold, a Type 3 font whose glyph names are its own, an `Identity-H` font with no map, a symbolic
+TrueType program whose character map names glyphs and not characters — while what this library cannot read is
+not refused: `MacExpertEncoding`, a code the header leaves unnamed, and a composite font whose CMap names a
+character collection. A **Type 1 subset's `/CharSet`** (part 1's 6.3.5-2, part 2's 6.2.11.4.2-1) has to list the
+glyphs the page paints; the reference validator reads the glyphs the content uses, which the corpus states with
+`6-3-5-t02-pass-b` (an entry that omits `x`, which its program has and its page does not paint) beside
+`-fail-c` (an entry that lists only `/space` while the page paints fourteen glyphs). A non-symbolic TrueType
+font's **`/Differences` names** have to be ones the list holds (6.2.11.6-2, part 4's 6.2.10.6-2:
+`6-2-11-6-t02-fail-d` names `/grav`). And the list is what a name reads as everywhere the library resolves one,
+so `parenlefttp` and `eacute.sc` now read as the characters they name instead of as nothing.
+
+Part 4 has no mapping requirement to match: its 6.2.10.7-1 judges the values a `/ToUnicode` map states and asks
+for none, and its corpus carries Type 3 fonts whose glyph names are their own — a reading that applied the 2u
+clause to part 4 refused five conforming part 4 files before the profile was told apart.
+
 The over-refusals that went were clauses the preflight read more strictly than the profile states, each checked
 against the rule text in `veraPDF-validation-profiles` and against the corpus file that passes:
 
@@ -360,22 +381,12 @@ those bytes), an **action type no part lists** (the rule is a whitelist; the cor
 dictionary with a `/D` or `/R`** entry (6.3.3-2), a **button whose normal appearance is a single stream**
 (6.3.3-3), and the 6.1.13 bounds of the **object streams and content streams** above.
 
-What is left is 13 files in three groups. The largest is the **Level U Unicode-map rule's mapping half**
-(6.2.11.7.2-1, five in PDF/A-2u): a font with no `ToUnicode` map has to reach Unicode through its encoding, and
-what the reference validator accepts there is not one rule but several — a simple font's named encoding, the
-built-in encoding of a Type 1 program, the `(3,1)` cmap of a TrueType program, a CID system info whose ordering
-names a character collection it can map. The corpus's five files fail because no mechanism is available at all
-(`6-2-11-7-2-t01-fail-a`, -b, -c, -d and -e: a Type 1 subset with no encoding, a `Differences` name the glyph
-list does not know, a Type 3 font whose glyph names are its own, an `Identity-H` font with no map, a symbolic
-TrueType program), so the missing piece is the **Adobe Glyph List** rather than a character-collection table.
-Then the **subset lists**: the completeness of `/CharSet` (6.2.11.4.2-1, part 1's 6.3.5-2) and of the
-`Differences` names of a TrueType encoding (6.2.11.6-2) — both compare names against that same glyph list, of
-which the text tables here hold the Latin part. Then one document the reference validator fails for a code a
-page paints in a **two-byte CMap that the string does not complete** (`6-2-11-4-1-t02-fail-e` and its part 4
-twin `6-2-10-4-1-t02-fail-e`): a one-byte string `(#)` under `Identity-H` reads as the code `0x23FF` there and
-as the code `0x23` here, and its CIDs, widths and `.notdef` reference follow from that reading. Two more are the
-XMP extension-schema pair `6-6-2-3-2-t01-pass-b/-d` in 2b: our own output is what the reference validator
-rejects there, and the rule (6.6.2.3.2) reads the schema a file describes its extension properties with.
+What is left is 4 files in two groups. One is the code a page paints in a **two-byte CMap that the string does
+not complete** (`6-2-11-4-1-t02-fail-e` in 2b and its part 4 twin `6-2-10-4-1-t02-fail-e`): a one-byte string
+`(#)` under `Identity-H` reads as the code `0x23FF` there and as the code `0x23` here, and its CIDs, widths and
+`.notdef` reference follow from that reading. The other two are the XMP extension-schema pair
+`6-6-2-3-2-t01-pass-b/-d` in 2b: our own output is what the reference validator rejects there, and the rule
+(6.6.2.3.2) reads the schema a file describes its extension properties with.
 
 Of the 15 over-refusals that remain, two shapes account for most: a document that already conforms but cannot be
 rewritten into a conforming file (a signed part 2 document whose digest covers the whole file, and an object no

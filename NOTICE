@@ -20,6 +20,34 @@ ASCII85Decode, with the PNG and TIFF predictors), the cross-reference tables, th
 object streams, the page tree walk, the object copier and the writer are all written in this repository,
 against ISO 32000-1 and ISO 32000-2 as specifications rather than against an implementation.
 
+One third-party *table* is included: the Adobe Glyph List, which `src/SharpCorePDF.Infrastructure/Pdf/PdfGlyphList.cs`
+carries as data — the Unicode value each glyph name states. It is generated from `glyphlist.txt` (4,281
+names) and `zapfdingbats.txt` (201 names) of https://github.com/adobe-type-tools/agl-aglfn, which Adobe
+publishes under the BSD-3-Clause licence:
+
+    Copyright 2002-2019 Adobe (http://www.adobe.com/). All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without modification, are permitted provided
+    that the following conditions are met:
+
+    Redistributions of source code must retain the above copyright notice, this list of conditions and the
+    following disclaimer.
+
+    Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+    following disclaimer in the documentation and/or other materials provided with the distribution.
+
+    Neither the name of Adobe nor the names of its contributors may be used to endorse or promote products
+    derived from this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED
+    WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+    PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+    ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+    INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
+    TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
+    ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 The only third-party code a consumer receives comes from NuGet, transitively, and only through
 SharpCorePDF.DependencyInjection. SharpCorePDF.Domain, SharpCorePDF.Application and
 SharpCorePDF.Infrastructure have no package reference at all; SharpCorePDF itself has no code of its own.

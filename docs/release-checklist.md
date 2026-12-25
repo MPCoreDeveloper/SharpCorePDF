@@ -764,11 +764,10 @@ repository history at the commit that shipped it.
 
 What is deliberately not in this version, and is tracked rather than implied:
 
-- **The remaining PDF/A preflight limits** — the mapping half of the Level U Unicode character-map rules
-  (`6.2.11.7.2`), the `/CharSet` and `Differences` completeness rules that compare glyph names against the Adobe
-  Glyph List (which this library carries only the Latin part of), the XMP extension schemas (`6.6.2.3`) and a
-  code painted in a two-byte CMap its string does not complete — stay unread; `docs/validation.md` lists them by
-  clause and the veraPDF false-success ratchet stands at 13.
+- **The remaining PDF/A preflight limits** — the values that need a character collection's own CID-to-Unicode
+  table (a composite font whose CMap names one and that states no `/ToUnicode` map is left unjudged), a code a
+  page paints in a two-byte CMap its string does not complete, and the XMP extension schemas (`6.6.2.3`) —
+  stay unread; `docs/validation.md` lists them by clause and the veraPDF false-success ratchet stands at 4.
 - **The JBIG2 forms the decoder refuses** — Huffman-compressed symbol dictionaries and text regions,
   refinement/aggregate symbols, pattern dictionaries, halftone regions, striped pages and typical prediction
   over non-standard adaptive template pixels for template 0 — are named by `ImageFilterVariantUnsupported`,

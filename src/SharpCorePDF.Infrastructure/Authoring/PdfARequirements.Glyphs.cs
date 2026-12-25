@@ -325,6 +325,8 @@ internal static partial class PdfARequirements
             return;
         }
 
+        CheckGlyphNameLists(reader, font, use, profile, unsatisfied);
+
         var notdef = new SortedSet<int>();
         var missing = new SortedSet<int>();
         var widths = new SortedSet<int>();
@@ -405,16 +407,100 @@ internal static partial class PdfARequirements
         }
     }
 
-    /// <summary>Judges the Unicode values the <c>ToUnicode</c> maps of the fonts state.</summary>
+    /// <summary>Judges the glyph names a font's /Differences array and its /CharSet string state.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The font dictionary.</param>
+    /// <param name="use">The codes collected for the font.</param>
+    /// <param name="profile">The profile the document would be written for.</param>
+    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    /// <remarks>
+    /// <para>
+    /// ISO 19005-2 6.2.11.6-2 and part 4's 6.2.10.6-2: a non-symbolic TrueType font may state a
+    /// <c>/Differences</c> array only when every name in it is one the Adobe Glyph List holds; the corpus
+    /// carries a font whose single entry is <c>/grav</c>.
+    /// </para>
+    /// <para>
+    /// ISO 19005-1 6.3.5-2 and ISO 19005-2 6.2.11.4.2-1: the <c>/CharSet</c> of a Type 1 subset lists the
+    /// character names of the glyphs its page paints. The reference validator reads the glyphs the content
+    /// uses rather than every glyph of the program: the corpus carries a conforming subset whose entry omits
+    /// a glyph the program has and the page does not paint (6-3-5-t02-pass-b), beside a failing one whose
+    /// entry lists only <c>/space</c> while the page paints fourteen glyphs (6-3-5-t02-fail-c).
+    /// </para>
+    /// </remarks>
+    private static void CheckGlyphNameLists(
+        PdfFileReader reader,
+        PdfDictionary font,
+        FontUse use,
+        PdfAProfile profile,
+        List<string> unsatisfied)
+    {
+        var subtype = font.GetName("Subtype");
+        var name = font.GetName("BaseFont") ?? "(unnamed)";
+        var profileName = PdfAProfileRules.Name(profile);
+
+        if (string.Equals(subtype, "TrueType", StringComparison.Ordinal)
+            && !IsSymbolic(reader, font)
+            && DifferencesNames(reader, font) is { } differences)
+        {
+            foreach (var unlisted in differences.Where(glyph => !PdfGlyphEncodings.IsListedGlyphName(glyph)))
+            {
+                unsatisfied.Add(
+                    $"the TrueType font '{name}' names the glyph '{unlisted}' in its /Differences array, which the Adobe Glyph List does not hold, and {profileName} requires every name there to be one it lists.");
+            }
+        }
+
+        if (profile != PdfAProfile.PdfA4
+            && subtype is "Type1" or "MMType1"
+            && PdfFontDescriptorLookup.IsSubset(name)
+            && CharSetNames(reader, font) is { } listed
+            && SimpleGlyphNameTable(reader, font) is { } painted)
+        {
+            var omitted = use.Rendered
+                .Where(code => code >= 0 && code < painted.Length && painted[code] is { } glyph && !listed.Contains(glyph))
+                .Select(code => painted[code]!)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
+                .ToList();
+
+            if (omitted.Count > 0)
+            {
+                unsatisfied.Add(
+                    $"the Type 1 font subset '{name}' states a /CharSet that omits the glyph '{omitted[0]}' its page paints ({omitted.Count} name(s) in all), and {profileName} requires the entry to list the character names of the glyphs the subset is used for.");
+            }
+        }
+    }
+
+    /// <summary>Reads the glyph names a font's <c>/Differences</c> array states.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The font dictionary.</param>
+    /// <returns>The names, or <see langword="null"/> when the font states no differences.</returns>
+    private static List<string>? DifferencesNames(PdfFileReader reader, PdfDictionary font) =>
+        reader.ResolveDictionary(font.Get("Encoding")) is { } encoding
+        && reader.ResolveArray(encoding.Get("Differences")) is { } differences
+            ? [.. differences.Items.Select(reader.Resolve).OfType<PdfName>().Select(glyph => glyph.Value)]
+            : null;
+
+    /// <summary>Reads the glyph names a <c>/CharSet</c> string states.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The font dictionary.</param>
+    /// <returns>The names, or <see langword="null"/> when the descriptor states no character set of its own.</returns>
+    private static HashSet<string>? CharSetNames(PdfFileReader reader, PdfDictionary font) =>
+        PdfFontDescriptorLookup.Find(reader, font)?.Get("CharSet") is PdfString { Bytes.Length: > 0 } listed
+            ? [.. System.Text.Encoding.Latin1.GetString(listed.Bytes).Split('/', StringSplitOptions.RemoveEmptyEntries)]
+            : null;
+
+    /// <summary>Judges the Unicode values the <c>ToUnicode</c> maps of the fonts state, and the fonts without one.</summary>
     /// <param name="reader">The source document.</param>
     /// <param name="used">The codes collected for each font.</param>
     /// <param name="profile">The profile the document would be written for.</param>
     /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
     /// <remarks>
     /// ISO 19005-2 6.2.11.7.2-2 requires every Unicode value a <c>ToUnicode</c> map states for a code a page
-    /// paints to be greater than zero and neither <c>U+FEFF</c> nor <c>U+FFFE</c>. Part 4 states the same
-    /// clause as 6.2.10.7-2. The corpus carries three files with a map that names zero for the code its page
-    /// paints.
+    /// paints to be greater than zero and neither <c>U+FEFF</c> nor <c>U+FFFE</c>; part 4 states the same
+    /// clause as 6.2.10.7-2, and the corpus carries three files with a map that names zero for the code its
+    /// page paints. Clause 6.2.11.7.2-1 asks the other half: a font that states no map at all still has to
+    /// define the Unicode value of every code its page paints, through the glyph names its encoding gives
+    /// them, which the Adobe Glyph List reads.
     /// </remarks>
     private static void CheckUnicodeValues(
         PdfFileReader reader,
@@ -426,8 +512,23 @@ internal static partial class PdfARequirements
 
         foreach (var entry in used)
         {
+            var name = entry.Key.GetName("BaseFont") ?? "(unnamed)";
+
             if (ToUnicodeMap(reader, entry.Key) is not { } map)
             {
+                // Only part 2's level U asks every code to reach Unicode: part 4's 6.2.10.7-1 judges the
+                // values a map states and asks for none, and its corpus carries Type 3 fonts whose glyph
+                // names are their own.
+                if (profile == PdfAProfile.PdfA2U)
+                {
+                    Report(
+                        unsatisfied,
+                        CodesWithoutUnicode(reader, entry.Key, entry.Value),
+                        "states a code that no mechanism maps to a Unicode value: the font states no /ToUnicode map and its encoding names no character of the Adobe Glyph List",
+                        name,
+                        profileName);
+                }
+
                 continue;
             }
 
@@ -440,9 +541,94 @@ internal static partial class PdfARequirements
                 unsatisfied,
                 invalid,
                 "maps a code to the Unicode value zero or to a byte order mark",
-                entry.Key.GetName("BaseFont") ?? "(unnamed)",
+                name,
                 profileName);
         }
+    }
+
+    /// <summary>Finds the codes a font paints that no mechanism maps to a Unicode value (6.2.11.7.2-1).</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The font dictionary.</param>
+    /// <param name="use">The codes collected for the font.</param>
+    /// <returns>The codes that state no character.</returns>
+    /// <remarks>
+    /// <para>
+    /// A font without a <c>/ToUnicode</c> map reaches Unicode through its glyph names: its encoding states a
+    /// name for each code, the clear-text header of a Type 1 program does, and the Adobe Glyph List reads the
+    /// name as the characters it stands for. The corpus's five failing files have no mechanism left: Type 1
+    /// subsets whose names come from the header, one of them naming a glyph no list holds, a Type 3 font
+    /// whose glyph names are its own, an <c>Identity-H</c> font with no map, and a symbolic TrueType
+    /// program, whose codes its own character map names by glyph and not by character.
+    /// </para>
+    /// <para>
+    /// What cannot be read is not refused. A named encoding this library does not carry — the corpus states
+    /// <c>MacExpertEncoding</c> in a conforming file —, a code its program leaves unnamed, and a composite
+    /// font whose CMap names a character collection, whose CID-to-Unicode table this library does not carry,
+    /// all state nothing this analysis can call a missing character.
+    /// </para>
+    /// </remarks>
+    private static SortedSet<int> CodesWithoutUnicode(PdfFileReader reader, PdfDictionary font, FontUse use)
+    {
+        var unmapped = new SortedSet<int>();
+
+        if (string.Equals(font.GetName("Subtype"), "Type0", StringComparison.Ordinal))
+        {
+            // An identity CMap names a CID and nothing else, whatever character collection the descendant
+            // states, so a code it paints has no Unicode value at all.
+            if (reader.Resolve(font.Get("Encoding")) is PdfName { Value: "Identity-H" or "Identity-V" })
+            {
+                unmapped.UnionWith(use.Rendered);
+            }
+
+            return unmapped;
+        }
+
+        // A symbolic TrueType program states its glyphs by code in its own character map, which names no
+        // character; the corpus carries such a font both without a map (6-2-11-7-2-t01-fail-e) and with one.
+        if (string.Equals(font.GetName("Subtype"), "TrueType", StringComparison.Ordinal)
+            && reader.Resolve(font.Get("Encoding")) is null
+            && IsSymbolic(reader, font))
+        {
+            unmapped.UnionWith(use.Rendered);
+            return unmapped;
+        }
+
+        if (SimpleGlyphNameTable(reader, font) is not { } names)
+        {
+            return unmapped;
+        }
+
+        foreach (var code in use.Rendered)
+        {
+            if (code >= 0 && code < names.Length
+                && names[code] is { } glyph
+                && !PdfGlyphEncodings.IsListedGlyphName(glyph))
+            {
+                unmapped.Add(code);
+            }
+        }
+
+        return unmapped;
+    }
+
+    /// <summary>Reads the glyph names a simple font's codes state, which is what the Unicode rule reads.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The font dictionary.</param>
+    /// <returns>The table of names, or <see langword="null"/> when the font's encoding is one this library does not read.</returns>
+    /// <remarks>
+    /// The font's own <c>/Encoding</c> comes first, with its <c>/Differences</c>; a font that states none is
+    /// read through the clear-text header of the Type 1 program it embeds, which is the only place the names
+    /// of a pdfTeX subset are written.
+    /// </remarks>
+    private static string?[]? SimpleGlyphNameTable(PdfFileReader reader, PdfDictionary font)
+    {
+        if (reader.Resolve(font.Get("Encoding")) is not null)
+        {
+            return GlyphNames(reader, font);
+        }
+
+        return PdfType1Encoding.TryReadNames(reader, font)
+            ?? (PdfGlyphEncodings.TryGetBaseGlyphNames(null, out var fallback) ? fallback : null);
     }
 
     /// <summary>Reads the <c>ToUnicode</c> map of a font.</summary>
