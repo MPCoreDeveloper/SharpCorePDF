@@ -92,11 +92,11 @@ internal sealed class PdfAColorSpaceChecks
                 break;
 
             case "Separation":
-                CheckSeparation(array, resources, where);
+                CheckSeparation(array, resources, where, used);
                 break;
 
             case "DeviceN" or "NChannel":
-                CheckDeviceN(array, resources, where);
+                CheckDeviceN(array, resources, where, used);
                 break;
 
             case "ICCBased":
@@ -214,7 +214,7 @@ internal sealed class PdfAColorSpaceChecks
     private static bool AllZero(byte[] profile, int offset) =>
         profile.AsSpan(offset, 16).IndexOfAnyExcept((byte)0) < 0;
 
-    private void CheckSeparation(PdfArray array, PdfDictionary? resources, string where)
+    private void CheckSeparation(PdfArray array, PdfDictionary? resources, string where, bool used)
     {
         if (array.Items.Count < 4)
         {
@@ -223,7 +223,10 @@ internal sealed class PdfAColorSpaceChecks
             return;
         }
 
-        Check(array.Items[2], resources, where);
+        // A Separation is painted through its alternate whenever the colorant is unavailable, so the
+        // alternate is a space the content paints in: part 4's 6.2.4.2-3 reads it (6-2-4-4-t01-fail-i,
+        // whose ICCBased CMYK alternate is the page's blending profile).
+        Check(array.Items[2], resources, where, used);
 
         if (reader.Resolve(array.Items[1]) is not PdfName colorant)
         {
@@ -258,7 +261,7 @@ internal sealed class PdfAColorSpaceChecks
         }
     }
 
-    private void CheckDeviceN(PdfArray array, PdfDictionary? resources, string where)
+    private void CheckDeviceN(PdfArray array, PdfDictionary? resources, string where, bool used)
     {
         if (array.Items.Count < 4)
         {
@@ -267,7 +270,7 @@ internal sealed class PdfAColorSpaceChecks
             return;
         }
 
-        Check(array.Items[2], resources, where);
+        Check(array.Items[2], resources, where, used);
 
         if (reader.Resolve(array.Items[1]) is not PdfArray names)
         {

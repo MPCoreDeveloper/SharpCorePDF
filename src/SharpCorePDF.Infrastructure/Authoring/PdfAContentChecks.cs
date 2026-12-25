@@ -1,3 +1,4 @@
+using System.Text;
 using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure.Pdf;
@@ -67,20 +68,53 @@ internal static partial class PdfAContentChecks
             var where = $"page {index + 1}";
             var resources = reader.ResolveDictionary(page.Dictionary.Get("Resources"))
                 ?? reader.ResolveDictionary(page.Inherited.Get("Resources"));
+            var pageIntent = EffectiveIntentComponents(reader, page, profile, intentComponents);
 
             colourChecks.SetScope(
                 ProfileOfOutputIntent(reader, page),
                 ProfileOfBlendingSpace(reader, page.Dictionary.Get("Group")));
 
-            CheckContent(reader, page.Dictionary.Get("Contents"), resources, $"the content of {where}", profile, intentComponents, unsatisfied, colourChecks);
-            CheckResources(reader, resources, where, profile, intentComponents, unsatisfied, visited, depth: 0, colourChecks);
-            CheckGroup(reader, page.Dictionary, resources, $"the transparency group of {where}", profile, intentComponents, unsatisfied, colourChecks);
+            CheckContent(reader, page.Dictionary.Get("Contents"), resources, $"the content of {where}", profile, pageIntent, unsatisfied, colourChecks);
+            CheckResources(reader, resources, where, profile, pageIntent, unsatisfied, visited, depth: 0, colourChecks);
+            CheckGroup(reader, page.Dictionary, resources, $"the transparency group of {where}", profile, pageIntent, unsatisfied, colourChecks);
 
             foreach (var annotation in reader.ResolveArray(page.Dictionary.Get("Annots"))?.Items ?? [])
             {
-                CheckAppearance(reader, annotation, where, profile, intentComponents, unsatisfied, visited, colourChecks);
+                CheckAppearance(reader, annotation, where, profile, pageIntent, unsatisfied, visited, colourChecks);
             }
         }
+    }
+
+    /// <summary>Reads the number of colour components of the output intent that governs a page.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="page">The page.</param>
+    /// <param name="profile">The profile the document would be written for.</param>
+    /// <param name="fallback">The number of components of the intent the result states for the document.</param>
+    /// <returns>The number of components a device space on the page may paint in.</returns>
+    /// <remarks>
+    /// Part 4 lets a page state an output intent of its own in place of the catalog's, and the reference
+    /// validator judges the page's content by that one: the corpus carries 6-2-4-3-t04-fail-n, whose page
+    /// states a CMYK intent while the document states none, and whose DeviceRGB would conform if the
+    /// document's own intent counted. Parts 1 to 3 state one intent for the whole document.
+    /// </remarks>
+    private static int EffectiveIntentComponents(PdfFileReader reader, SourcePage page, PdfAProfile profile, int fallback)
+    {
+        if (profile != PdfAProfile.PdfA4)
+        {
+            return fallback;
+        }
+
+        foreach (var item in reader.ResolveArray(page.Dictionary.Get("OutputIntents"))?.Items ?? [])
+        {
+            if (reader.ResolveDictionary(item) is { } intent
+                && TryRead(reader, intent.Get("DestOutputProfile"), out var bytes)
+                && IccProfileHeader.Read(bytes)?.Components is { } components)
+            {
+                return components;
+            }
+        }
+
+        return fallback;
     }
 
     /// <summary>Reads the profile of the output intent in force for a page.</summary>
@@ -402,6 +436,10 @@ internal static partial class PdfAContentChecks
                     used |= FamiliesOf(reader, inlineSpace, resources);
                     break;
 
+                case "BDC" or "DP":
+                    CheckActualText(reader, resources, operation, where, profile, unsatisfied);
+                    break;
+
                 case "Do" when operation.Names.Count > 0:
                     CheckPaintedObject(reader, resources, operation.Names[0], where, profile, unsatisfied);
                     break;
@@ -496,6 +534,76 @@ internal static partial class PdfAContentChecks
 
         CheckImageIntent(image, $"an inline image of {where}", profileName, unsatisfied);
     }
+
+    /// <summary>Checks the /ActualText a marked-content sequence states for Unicode private-use code points.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="resources">The resources that may hold the property list.</param>
+    /// <param name="operation">The BDC or DP operator.</param>
+    /// <param name="where">The description of the content, used in the report.</param>
+    /// <param name="profile">The profile the document would be written for.</param>
+    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    /// <remarks>
+    /// ISO 19005-4 6.2.10.8-1: the ActualText entry shall not contain any Private Use Area code point, so a
+    /// replacement text cannot stand for a glyph that no character maps to. The corpus carries the pair
+    /// 6-2-10-8-t01-fail-b, whose value is <c>FEFF 0041 E034 0043</c>, and -pass-b, whose value is <c>ABC</c>.
+    /// </remarks>
+    private static void CheckActualText(
+        PdfFileReader reader,
+        PdfDictionary? resources,
+        PdfContentOperation operation,
+        string where,
+        PdfAProfile profile,
+        List<string> unsatisfied)
+    {
+        if (profile != PdfAProfile.PdfA4)
+        {
+            return;
+        }
+
+        var properties = InlineProperties(operation)
+            ?? (operation.Names.Count > 1
+                ? reader.ResolveDictionary(reader.ResolveDictionary(resources?.Get("Properties"))?.Get(operation.Names[^1]))
+                : null);
+
+        if (properties?.Get("ActualText") is { } entry
+            && reader.Resolve(entry) is PdfString text
+            && HasPrivateUse(text.ToText()))
+        {
+            unsatisfied.Add(
+                $"the marked content of {where} states an /ActualText value with a Unicode Private Use Area code point, which {PdfAProfileRules.Name(profile)} forbids.");
+        }
+    }
+
+    /// <summary>Parses the property list a marked-content operator writes into the stream.</summary>
+    /// <param name="operation">The operator, with the dictionaries the scan kept.</param>
+    /// <returns>The dictionary, or <see langword="null"/> when the operator states none or it does not parse.</returns>
+    private static PdfDictionary? InlineProperties(PdfContentOperation operation)
+    {
+        if (operation.Dictionaries.Count == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return new PdfObjectParser(operation.Dictionaries[^1].ToArray(), string.Empty).ParseObject() as PdfDictionary;
+        }
+        catch (PdfSourceFormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Determines whether text states a code point of the Unicode Private Use Area.</summary>
+    /// <param name="text">The text of an ActualText entry.</param>
+    /// <returns><see langword="true"/> when one of its code points is in a Private Use Area.</returns>
+    private static bool HasPrivateUse(string text) => text.EnumerateRunes().Any(rune => IsPrivateUse(rune.Value));
+
+    /// <summary>Determines whether a code point is in one of the three Private Use Areas.</summary>
+    /// <param name="codePoint">The code point.</param>
+    /// <returns><see langword="true"/> for U+E000..U+F8FF, U+F0000..U+FFFFD or U+100000..U+10FFFD.</returns>
+    private static bool IsPrivateUse(int codePoint) =>
+        codePoint is (>= 0xE000 and <= 0xF8FF) or (>= 0xF0000 and <= 0xFFFFD) or (>= 0x100000 and <= 0x10FFFD);
 
     /// <summary>Determines whether the format itself defines a name an operator uses, with no resource entry.</summary>
     /// <param name="category">The resource category, such as <c>ColorSpace</c>.</param>
@@ -612,7 +720,11 @@ internal static partial class PdfAContentChecks
                 continue;
             }
 
-            var fontResources = reader.ResolveDictionary(font.Get("Resources")) ?? resources;
+            // ISO 32000-1 9.6.5: a Type 3 glyph procedure uses the resources of its font — and the reference
+            // validator reads a /Resources the procedure stream itself states — and inherits nothing from the
+            // page. The corpus carries the pair: 6-2-2-t02-pass-e states /Resources on the CharProc streams
+            // where -fail-a states none, and both pages define the /CS0 the procedure names.
+            var fontResources = reader.ResolveDictionary(font.Get("Resources"));
 
             foreach (var procedure in procedures.Entries)
             {
@@ -632,6 +744,7 @@ internal static partial class PdfAContentChecks
                     continue;
                 }
 
+                var procedureResources = reader.ResolveDictionary(stream.Dictionary.Get("Resources")) ?? fontResources;
                 var numbersOutOfBounds = false;
                 var usedFamilies = Families.None;
 
@@ -658,10 +771,10 @@ internal static partial class PdfAContentChecks
                     {
                         var named = operation.Names[^1];
 
-                        if (!IsFormatDefined(category, named) && !IsDefinedIn(reader, fontResources, category, named))
+                        if (!IsFormatDefined(category, named) && !IsDefinedIn(reader, procedureResources, category, named))
                         {
                             unsatisfied.Add(
-                                $"the Type3 glyph procedure '{procedure.Key}' of font '{entry.Key}' used by {where} names the resource '{named}' ({category}), which neither the font's /Resources nor those of the page define, and {PdfAProfileRules.Name(profile)} requires every named resource to be described there.");
+                                $"the Type3 glyph procedure '{procedure.Key}' of font '{entry.Key}' used by {where} names the resource '{named}' ({category}), which neither its own /Resources nor the font's define, and {PdfAProfileRules.Name(profile)} requires every named resource to be described there — a Type 3 glyph procedure inherits no resources from the page.");
                         }
                     }
                 }
@@ -676,7 +789,7 @@ internal static partial class PdfAContentChecks
                 // carries the rule broken inside a CharProc alone (6-2-4-3-t01-fail-h, -t02-fail-g).
                 Report(
                     usedFamilies,
-                    fontResources,
+                    procedureResources,
                     $"the Type3 glyph procedure '{procedure.Key}' of font '{entry.Key}' used by {where}",
                     profile,
                     intentComponents,

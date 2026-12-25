@@ -1,3 +1,4 @@
+using SharpCorePDF.Domain.Exceptions;
 using SharpCorePDF.Domain.ValueObjects;
 using SharpCorePDF.Infrastructure.Pdf;
 
@@ -107,7 +108,20 @@ internal static partial class PdfARequirements
     /// <param name="profile">The profile it would be written for.</param>
     /// <returns>The requirements that are not met, and the features that will be removed.</returns>
     /// <param name="outputIntentComponents">The number of colour components of the output intent the result will state: three for the built-in sRGB.</param>
-    public static PdfARequirementReport Analyze(PdfFileReader reader, PdfAProfile profile, int outputIntentComponents = 3)
+    public static PdfARequirementReport Analyze(PdfFileReader reader, PdfAProfile profile, int outputIntentComponents = 3) =>
+        Analyze(reader, profile, outputIntentComponents, checkEmbedded: true);
+
+    /// <summary>Analyses a document for a profile, with or without judging the files it embeds.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="profile">The profile it would be written for.</param>
+    /// <param name="outputIntentComponents">The number of colour components of the output intent the result will state.</param>
+    /// <param name="checkEmbedded">Whether part 4's 6.9-3 - that an embedded file conforms to ISO 19005 itself - is read.</param>
+    /// <returns>The requirements that are not met, and the features that will be removed.</returns>
+    /// <remarks>
+    /// The analysis of an embedded file runs this one on the bytes that file holds, once: a document inside
+    /// a document inside a document is not followed, because the rule is about the file a reader opens.
+    /// </remarks>
+    private static PdfARequirementReport Analyze(PdfFileReader reader, PdfAProfile profile, int outputIntentComponents, bool checkEmbedded)
     {
         ArgumentNullException.ThrowIfNull(reader);
 
@@ -119,7 +133,7 @@ internal static partial class PdfARequirements
 
         var catalog = reader.Catalog;
 
-        CheckCatalog(reader, catalog, profile, unsatisfied, removable);
+        CheckCatalog(reader, catalog, profile, unsatisfied, removable, checkEmbedded);
 
         if (profile != PdfAProfile.PdfA1B
             && reader.ResolveDictionary(catalog?.Get("AcroForm")) is { } acroForm
@@ -156,12 +170,14 @@ internal static partial class PdfARequirements
     /// <param name="profile">The profile the document would be written for.</param>
     /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
     /// <param name="removable">The list that receives the features the writer removes.</param>
+    /// <param name="checkEmbedded">Whether part 4's 6.9-3, that an embedded file conforms to one of the parts, is read.</param>
     private static void CheckCatalog(
         PdfFileReader reader,
         PdfDictionary? catalog,
         PdfAProfile profile,
         List<string> unsatisfied,
-        List<string> removable)
+        List<string> removable,
+        bool checkEmbedded)
     {
         if (catalog is null)
         {
@@ -183,8 +199,9 @@ internal static partial class PdfARequirements
         else if (names?.Get("EmbeddedFiles") is not null)
         {
             // Part 4 allows an embedded file, and states what one has to say about itself: its file
-            // specification states /F and /UF (6.9-2) and its stream states a MIME type (6.9-1).
-            CheckEmbeddedFiles(reader, names.Get("EmbeddedFiles"), unsatisfied);
+            // specification states /F and /UF (6.9-2), its stream states a MIME type (6.9-1), and the
+            // file itself conforms to one of the archival parts (6.9-3).
+            CheckEmbeddedFiles(reader, names.Get("EmbeddedFiles"), unsatisfied, profile, checkEmbedded);
         }
 
         if (catalog.Get("OCProperties") is not null && PdfAProfileRules.ForbidsTransparency(profile))
@@ -497,16 +514,19 @@ internal static partial class PdfARequirements
                 || reader.Resolve(descriptor.Get("FontFile3")) is PdfStream);
     }
 
-    /// <summary>Checks the file specifications an embedded-file name tree states (part 4's 6.9-1 and 6.9-2).</summary>
+    /// <summary>Checks the file specifications an embedded-file name tree states (part 4's 6.9-1, 6.9-2 and 6.9-3).</summary>
     /// <param name="reader">The source document.</param>
     /// <param name="tree">The name tree, or one of its nodes.</param>
     /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    /// <param name="profile">The profile the document would be written for.</param>
+    /// <param name="checkEmbedded">Whether part 4's 6.9-3, that an embedded file conforms to one of the parts, is read.</param>
     /// <remarks>
     /// A part 4 embedded file states its name twice, as <c>/F</c> and as <c>/UF</c>, and its stream states the
-    /// MIME type it is written in. Part 4's 6.9-3 asks an embedded file to conform to ISO 19005 itself, which
-    /// this analysis does not read: a nested document is judged by its own validator.
+    /// MIME type it is written in. Part 4's 6.9-3 asks an embedded file to conform to ISO 19005 itself: the
+    /// corpus carries a document whose attachment is a text file (6-9-t03-fail-a) and one whose attachment is a
+    /// PDF whose header states no binary comment (6-9-t03-fail-b).
     /// </remarks>
-    private static void CheckEmbeddedFiles(PdfFileReader reader, PdfObject? tree, List<string> unsatisfied)
+    private static void CheckEmbeddedFiles(PdfFileReader reader, PdfObject? tree, List<string> unsatisfied, PdfAProfile profile, bool checkEmbedded)
     {
         if (reader.ResolveDictionary(tree) is not { } node)
         {
@@ -541,13 +561,119 @@ internal static partial class PdfARequirements
                     unsatisfied.Add(
                         $"the embedded file '{name}' states no MIME type in its /Subtype, or one that is not a type and a subtype, which PDF/A-4 requires.");
                 }
+
+                if (profile == PdfAProfile.PdfA4 && checkEmbedded)
+                {
+                    CheckEmbeddedConformance(reader, name, embedded, unsatisfied);
+                }
             }
         }
 
         foreach (var kid in reader.ResolveArray(node.Get("Kids"))?.Items ?? [])
         {
-            CheckEmbeddedFiles(reader, kid, unsatisfied);
+            CheckEmbeddedFiles(reader, kid, unsatisfied, profile, checkEmbedded);
         }
+    }
+
+    /// <summary>The parts an embedded file may conform to, as part 4's clause 6.9-3 names them.</summary>
+    private static readonly PdfAProfile[] EmbeddedFileProfiles =
+        [PdfAProfile.PdfA1B, PdfAProfile.PdfA2B, PdfAProfile.PdfA4];
+
+    /// <summary>Checks that an embedded file conforms to one of the archival parts, as part 4's 6.9-3 requires.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="name">The name of the embedded file, used in the report.</param>
+    /// <param name="embedded">The embedded file stream.</param>
+    /// <param name="unsatisfied">The list that receives the requirements that are not met.</param>
+    private static void CheckEmbeddedConformance(PdfFileReader reader, string name, PdfStream embedded, List<string> unsatisfied)
+    {
+        byte[] bytes;
+
+        try
+        {
+            bytes = PdfFilters.Decode(embedded, reader.SourceName, reader.Options.MaxDecodedStreamBytes);
+        }
+        catch (Exception exception) when (exception is PdfSourceFormatException or PdfUnsupportedFeatureException)
+        {
+            return;
+        }
+
+        if (!ConformsToArchivalPart(bytes, reader.Options))
+        {
+            unsatisfied.Add(
+                $"the embedded file '{name}' is not itself a document that conforms to ISO 19005-1, ISO 19005-2 or ISO 19005-4, which PDF/A-4 requires of every embedded file.");
+        }
+    }
+
+    /// <summary>Determines whether the bytes of an embedded file are a document of one of the archival parts.</summary>
+    /// <param name="bytes">The bytes of the embedded file.</param>
+    /// <param name="options">The engine options the embedded document is read with.</param>
+    /// <returns><see langword="true"/> when the bytes state an archival header and the analysis finds nothing unsatisfied for one of the parts.</returns>
+    /// <remarks>
+    /// The top-level document is rewritten, so its header is the writer's own; an embedded file is copied as
+    /// it stands, and is read by the header it states.
+    /// </remarks>
+    private static bool ConformsToArchivalPart(byte[] bytes, PdfEngineOptions options)
+    {
+        if (!HasArchivalHeader(bytes))
+        {
+            return false;
+        }
+
+        PdfFileReader nested;
+
+        try
+        {
+            nested = new PdfFileReader(bytes, string.Empty, options);
+        }
+        catch (Exception exception) when (exception is PdfSourceFormatException or PdfUnsupportedFeatureException or NotSupportedException or ArgumentException)
+        {
+            return false;
+        }
+
+        return EmbeddedFileProfiles.Any(
+            profile => Analyze(nested, profile, outputIntentComponents: 3, checkEmbedded: false).Unsatisfied.Count == 0);
+    }
+
+    /// <summary>Determines whether the bytes begin with the header and the binary comment the parts require.</summary>
+    /// <param name="bytes">The bytes of a document.</param>
+    /// <returns><see langword="true"/> when the header is <c>%PDF-1.n</c> or <c>%PDF-2.n</c> at offset zero, followed by an EOL and a comment of four bytes above 127.</returns>
+    /// <remarks>
+    /// ISO 19005-1 6.1.2-1/-2, ISO 19005-2 6.1.2-1/-2 and ISO 19005-4 6.1.2-1/-2 state the same pair. The
+    /// corpus carries the second rule broken by an embedded file (6-9-t03-fail-b), whose header is followed
+    /// by <c>%qqqq</c> rather than by four bytes a text-only transfer would change.
+    /// </remarks>
+    private static bool HasArchivalHeader(byte[] bytes)
+    {
+        if (bytes.Length < 18
+            || !bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8)
+            || bytes[5] is not ((byte)'1' or (byte)'2')
+            || bytes[6] != (byte)'.'
+            || bytes[7] is < (byte)'0' or > (byte)'9')
+        {
+            return false;
+        }
+
+        var index = 8;
+
+        if (bytes[index] == (byte)'\r' && bytes[index + 1] == (byte)'\n')
+        {
+            index += 2;
+        }
+        else if (bytes[index] is (byte)'\n' or (byte)'\r')
+        {
+            index++;
+        }
+        else
+        {
+            return false;
+        }
+
+        return index + 5 <= bytes.Length
+            && bytes[index] == (byte)'%'
+            && bytes[index + 1] > 127
+            && bytes[index + 2] > 127
+            && bytes[index + 3] > 127
+            && bytes[index + 4] > 127;
     }
 
     /// <summary>Determines whether a name is written as a MIME type.</summary>

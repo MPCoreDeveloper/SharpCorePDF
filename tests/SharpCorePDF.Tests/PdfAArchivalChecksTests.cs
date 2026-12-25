@@ -1418,6 +1418,200 @@ public sealed class PdfAArchivalChecksTests
     }
 
     /// <summary>
+    /// A Type 3 glyph procedure uses the resources of its font and inherits none from the page (6.2.2-2/-3):
+    /// the page may define the /CS0 the procedure names while the font states no resources at all.
+    /// </summary>
+    [Theory]
+    [InlineData("/Resources << /ColorSpace << /CS0 /DeviceGray >> >>", true)]
+    [InlineData("", false)]
+    public async Task Holds_a_type_three_glyph_procedure_to_the_resources_of_its_font(string fontResources, bool written)
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /ColorSpace << /CS0 /DeviceGray >> /Font << /F1 5 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("BT /F1 12 Tf (a) Tj ET"));
+        builder.Add($"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 100 100] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /square 6 0 R >> /Encoding << /Type /Encoding /Differences [97 /square] >> /FirstChar 97 /LastChar 97 /Widths [600] {fontResources} >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("/CS0 cs 0.5 sc 0 0 100 100 re f"));
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, _) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA2B);
+
+        Assert.Equal(written, result.IsWritten);
+
+        if (!written)
+        {
+            Assert.Contains(
+                result.UnsatisfiedRequirements,
+                requirement => requirement.Contains("names the resource 'CS0", StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>
+    /// A page of part 4 may state an output intent of its own, and that is the one its content is judged by
+    /// (6.2.4.3-2): DeviceRGB in a form conforms under an RGB intent and not under the CMYK one the page states.
+    /// </summary>
+    [Fact]
+    public async Task Judges_device_rgb_on_a_part_four_page_by_the_output_intent_that_page_states()
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /OutputIntents [5 0 R] /Resources << /XObject << /X0 7 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("q /X0 Do Q"));
+        builder.Add("<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (test) /DestOutputProfile 6 0 R >>");
+        builder.AddStream("/N 4", CmykIntent().IccProfile.ToArray());
+        builder.AddStream("/Type /XObject /Subtype /Form /BBox [0 0 100 100]", Encoding.ASCII.GetBytes("0.5 0.5 0.5 rg 0 0 50 50 re f"));
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, _) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA4);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("DeviceRGB", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Part 4 forbids an ICCBased CMYK space whose profile copies the output intent's or the current blending
+    /// space's (6.2.4.2-3), and a Separation paints through its alternate: the corpus carries that shape as
+    /// 6-2-4-4-t01-fail-i.
+    /// </summary>
+    [Fact]
+    public async Task Refuses_an_iccbased_cmyk_alternate_that_copies_the_blending_space_profile()
+    {
+        var profile = CmykIntent().IccProfile.ToArray();
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Group << /S /Transparency /CS [/ICCBased 5 0 R] >> /Resources << /ColorSpace << /CS0 [/Separation /Custom [/ICCBased 6 0 R] 7 0 R] >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("q /CS0 cs 0.2 scn 10 10 50 50 re f Q"));
+        builder.AddStream("/N 4", profile);
+        builder.AddStream("/N 4", profile);
+        builder.AddStream("/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1]", Encoding.ASCII.GetBytes("{0 exch 0 exch 0}"));
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, _) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA4);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("identical to the one the output intent or the blending space states", StringComparison.Ordinal));
+    }
+
+    /// <summary>A marked-content sequence's /ActualText may not name a Private Use Area code point (6.2.10.8-1).</summary>
+    [Theory]
+    [InlineData("<FEFF004100420043>", true)]
+    [InlineData("<FEFF0041E0340043>", false)]
+    public async Task Holds_the_actual_text_of_a_marked_content_sequence_off_the_private_use_area(string actualText, bool written)
+    {
+        var source = Plain($"/Span << /ActualText {actualText} >> BDC 0 0 m 1 1 l S EMC");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA4);
+
+        Assert.Equal(written, result.IsWritten);
+    }
+
+    /// <summary>
+    /// Part 4 requires an embedded file to conform to ISO 19005 itself (6.9-3): a text file conforms to no part,
+    /// and neither does a PDF whose header states no binary comment. The corpus carries both as 6-9-t03-fail-a
+    /// and -fail-b.
+    /// </summary>
+    [Theory]
+    [InlineData("text/plain", "text")]
+    [InlineData("application/pdf", "header")]
+    public async Task Refuses_an_embedded_file_that_is_no_document_of_an_archival_part(string mime, string kind)
+    {
+        byte[] inner;
+
+        if (kind == "text")
+        {
+            inner = Encoding.Latin1.GetBytes("Test\r\n");
+        }
+        else
+        {
+            inner = (await ConvertAsync(Plain("0 0 m 1 1 l S"), PdfAProfile.PdfA4)).Output;
+
+            // The binary comment of the header states four letters rather than four bytes above 127 (6.1.2-2).
+            for (var index = 9; index < 14; index++)
+            {
+                inner[index] = (byte)'q';
+            }
+        }
+
+        var (result, _) = await ConvertAsync(Embedded(mime, inner), PdfAProfile.PdfA4);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("is not itself a document", StringComparison.Ordinal));
+    }
+
+    /// <summary>Part 4 converts a document whose embedded file is a document of one of the parts (6.9-3).</summary>
+    [Fact]
+    public async Task Converts_a_part_four_document_that_embeds_a_document_of_the_part()
+    {
+        var inner = (await ConvertAsync(Plain("0 0 m 1 1 l S"), PdfAProfile.PdfA4)).Output;
+
+        var (result, _) = await ConvertAsync(Embedded("application/pdf", inner), PdfAProfile.PdfA4);
+
+        Assert.True(result.IsWritten, string.Join(" | ", result.UnsatisfiedRequirements));
+    }
+
+    /// <summary>
+    /// A code a simple TrueType font's encoding leaves unmapped reaches the .notdef glyph (6.2.11.8-1, part 4's
+    /// 6.2.10.9-1): the corpus carries WinAnsi fonts whose page paints the code 0.
+    /// </summary>
+    [Fact]
+    public async Task Refuses_a_true_type_code_its_encoding_leaves_unmapped()
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("BT /F1 12 Tf <00> Tj ET"));
+        builder.Add("<< /Type /Font /Subtype /TrueType /BaseFont /Test /Encoding /WinAnsiEncoding /FirstChar 0 /LastChar 0 /Widths [500] /FontDescriptor 6 0 R >>");
+        builder.Add("<< /Type /FontDescriptor /FontName /Test /Flags 32 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 7 0 R >>");
+        builder.AddStream(string.Empty, File.ReadAllBytes(TestAssets.EmbeddedFont));
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, _) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("reaches the .notdef glyph", StringComparison.Ordinal));
+    }
+
+    /// <summary>Builds a one page document that carries one embedded file.</summary>
+    /// <param name="mime">The MIME type the embedded stream states.</param>
+    /// <param name="bytes">The bytes of the embedded file.</param>
+    /// <returns>The bytes of the document.</returns>
+    private static byte[] Embedded(string mime, byte[] bytes)
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>");
+        builder.AddStream(string.Empty, "0 0 m 1 1 l S"u8.ToArray());
+        builder.Add("<< /Type /Filespec /F (File) /UF (File) /AFRelationship /Unspecified /EF << /F 6 0 R >> >>");
+        builder.AddStream($"/Type /EmbeddedFile /Subtype /{mime.Replace("/", "#2F", StringComparison.Ordinal)}", bytes);
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(File) 5 0 R] >> >> >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        return builder.Build(catalog);
+    }
+
+    /// <summary>
     /// Builds a PDF 1.5 file whose page lives inside an object stream behind a cross-reference stream, so every
     /// number the page states is behind a filter and invisible to a scan of the file's bytes.
     /// </summary>

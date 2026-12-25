@@ -30,9 +30,9 @@ version that was published on 2026-12-11.
 
 - **The PDF/A preflight refuses what the reference validator refuses, and stops refusing documents that
   conform.** Measured with veraPDF 1.30.4 over the pinned corpus (`bb75f4f`, 2,074 files, five profiles) on
-  2026-12-25: false successes 148 → **23** (1b 1, 2b 7, 2u 5, 3b 0, 4 10) and over-refusals 32 → **15**
+  2026-12-25: false successes 148 → **13** (1b 1, 2b 5, 2u 5, 3b 0, 4 2) and over-refusals 32 → **15**
   (1b 4, 2b 3, 2u 0, 3b 0, 4 8), with no fault, crash or timeout. The `--max-false-success` ratchet in
-  `robustness.yml` is 23; `docs/validation.md` records the table and the list of clauses that remain.
+  `robustness.yml` is 13; `docs/validation.md` records the table and the list of clauses that remain.
   - **The rules the analysis did not read** took 98 to 23, each one measured against the reference validator
     and its corpus:
     - the **embedding requirement** (6.2.11.4.1-1, part 1's 6.3.4-1) now follows the text-showing operators:
@@ -68,10 +68,30 @@ version that was published on 2026-12-11.
     - part 4's own clauses: `/PresSteps` on a page (6.11-2), `/HTO` in a graphics state (6.2.5-3), the keys an
       additional-actions dictionary may state (6.6.3-1), `LZWDecode` as a filter (6.1.6.2-1), and the `/F`,
       `/UF` and MIME type of an embedded file (6.9-1/-2), which also let part 4 keep its embedded files.
-    - `PdfAArchivalChecksTests` grows from 125 to 134 tests: a PostScript form painted and unpainted, a name the
+    - `PdfAArchivalChecksTests` grows from 84 to 93 tests: a PostScript form painted and unpainted, a name the
       resources do not define, a page's presentation step list, the keys of an additional-actions dictionary,
       an output intent whose profile is not one, overprint mode one, a `ToUnicode` value of zero and a JPEG
       2000 image of five channels.
+  - **A second pass over the same corpus** took 23 to **13** (1b 1, 2b 5, 2u 5, 3b 0, 4 2) at the same 15
+    over-refusals, each clause again measured against the reference validator's own answer for its file:
+    - a **Type 3 glyph procedure uses the resources of its font** — a `/Resources` on the procedure stream
+      itself counts, the page's never does (6.2.2-2/-3): the corpus carries `6-2-2-t02-pass-e` and `-fail-a`,
+      whose pages are alike and whose procedures differ in exactly that;
+    - a **page's own output intent** is the one its content is judged by, where part 4 lets a page state one
+      (6.2.4.3-2 against `6-2-4-3-t04-fail-n`, whose page states a CMYK intent while the document states none);
+    - an **ICCBased CMYK space inside the alternate of a `Separation` or `DeviceN`** is judged as the space the
+      content paints in (6.2.4.2-3 on `6-2-4-4-t01-fail-i/-j`);
+    - an **`ActualText` value** may not state a Private Use Area code point (part 4's 6.2.10.8-1), read from the
+      property list a `BDC` writes into the stream or names in the resources;
+    - an **embedded file of part 4** has to be a document of ISO 19005-1, -2 or -4 itself (6.9-3), which the
+      analysis decides by reading the bytes the file holds: a text file conforms to none of the parts, and
+      neither does a PDF whose header states four letters instead of four bytes above 127;
+    - a **code a non-symbolic TrueType font's encoding leaves unmapped** reaches `.notdef` (6.2.11.8-1, part 4's
+      6.2.10.9-1), where a symbolic font's code is left to its program's own character map.
+    - `PdfAArchivalChecksTests` grows from 93 to 103 tests: a Type 3 procedure with and without resources of its
+      own, a page's own CMYK intent under DeviceRGB, a `Separation` alternate that copies the blending profile,
+      an `ActualText` in and out of the Private Use Area, an embedded text file and an embedded PDF with no
+      binary comment against one of the part, and a TrueType code the encoding leaves unmapped.
   - **Two over-refusals of part 4 went with that**: a bookmark's `JavaScript` action and the embedded files a
     part 4 document is allowed to carry were both refused, because the analysis tested the list of actions
     parts 1 to 3 forbid where the clause is the whitelist each part states.
@@ -114,8 +134,8 @@ version that was published on 2026-12-11.
     counts.
   - `docs/tools/validate-preflight-corpus.py` grows `--judge-batch` (one veraPDF process per 25 files) and
     `--match` (a path filter), which is what makes the 2,074-file measurement take minutes instead of hours; the
-    verdict of a file does not depend on what else is in its batch. `PdfAArchivalChecksTests` grows from 104 to
-    125 tests.
+    verdict of a file does not depend on what else is in its batch. `PdfAArchivalChecksTests` grows from 63 to
+    73 tests.
 - **The 6.1.13 bounds now reach the numbers inside streams.** `PdfASyntaxChecks` scans the decoded payload of
   every object stream: the byte scan skips everything behind a `stream` keyword, and the writer flattens an
   object stream into ordinary objects, so an integer outside the signed 32-bit range used to travel from a

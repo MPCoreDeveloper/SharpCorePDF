@@ -38,6 +38,15 @@ internal sealed class PdfContentOperation
     /// a character outside the range never reaches a scan of the file.
     /// </remarks>
     public bool HasMalformedHexString { get; set; }
+
+    /// <summary>Gets the dictionaries an operator states, as the bytes of the content stream hold them.</summary>
+    /// <remarks>
+    /// A marked-content operator states its property list as a dictionary written in the stream, as in
+    /// <c>/Span &lt;&lt; /ActualText &lt;FEFF0041&gt; &gt;&gt; BDC</c>. The scan does not interpret the
+    /// dictionary — it is not needed to follow a page's painting — but it keeps its bytes so that a rule
+    /// about one entry of it (PDF/A-4's 6.2.10.8-1 reads <c>/ActualText</c>) can parse it when there is one.
+    /// </remarks>
+    public List<ReadOnlyMemory<byte>> Dictionaries { get; } = [];
 }
 
 /// <summary>
@@ -85,6 +94,7 @@ internal static class PdfContentScanner
         var numbers = new List<double>();
         var names = new List<string>();
         var reals = new List<double>();
+        var dictionaries = new List<ReadOnlyMemory<byte>>();
         var longestString = 0;
         var malformedHex = false;
 
@@ -112,7 +122,9 @@ internal static class PdfContentScanner
                 case (byte)'<':
                     if (index + 1 < data.Length && data[index + 1] == (byte)'<')
                     {
+                        var dictionaryStart = index;
                         SkipDictionary(data, ref index);
+                        dictionaries.Add(new ReadOnlyMemory<byte>(data, dictionaryStart, index - dictionaryStart));
                     }
                     else
                     {
@@ -171,6 +183,7 @@ internal static class PdfContentScanner
                 numbers.Clear();
                 names.Clear();
                 reals.Clear();
+                dictionaries.Clear();
                 longestString = 0;
                 malformedHex = false;
 
@@ -186,12 +199,14 @@ internal static class PdfContentScanner
             operation.Numbers.AddRange(numbers);
             operation.Names.AddRange(names);
             operation.Reals.AddRange(reals);
+            operation.Dictionaries.AddRange(dictionaries);
             operation.LongestString = longestString;
             operation.HasMalformedHexString = malformedHex;
 
             numbers.Clear();
             names.Clear();
             reals.Clear();
+            dictionaries.Clear();
             longestString = 0;
             malformedHex = false;
 

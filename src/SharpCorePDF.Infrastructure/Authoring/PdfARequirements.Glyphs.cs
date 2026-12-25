@@ -665,14 +665,21 @@ internal static partial class PdfARequirements
         }
 
         // A TrueType program is asked for the character the name stands for, which is what its character map
-        // is keyed by. A code the encoding leaves unmapped is one the rule cannot judge.
+        // is keyed by. A code the encoding leaves unmapped has no glyph name, and ISO 32000-1 9.6.6.4 gives
+        // it the .notdef glyph: the corpus carries 6-2-11-8-t01-fail-b and 6-2-10-9-t01-fail-b, a WinAnsi
+        // TrueType font whose page paints the code 0. A symbolic font maps its codes through the program's
+        // own character map instead, so an unmapped encoding says nothing about what the code paints.
         if (use.Font?.Encoding is not { } encoding || code < 0 || code >= encoding.Length)
         {
             return GlyphReach.Unknown;
         }
 
-        if (encoding[code] is not { } named
-            || PdfGlyphEncodings.FromGlyphName(named) is not { } character
+        if (encoding[code] is not { } named)
+        {
+            return IsSymbolic(reader, font) ? GlyphReach.Unknown : GlyphReach.NotDef;
+        }
+
+        if (PdfGlyphEncodings.FromGlyphName(named) is not { } character
             || !program.TrueType!.TryGetMappedGlyph(character, out var mapped))
         {
             return GlyphReach.Unknown;
@@ -681,6 +688,24 @@ internal static partial class PdfARequirements
         glyph = mapped;
 
         return glyph == 0 ? GlyphReach.NotDef : GlyphReach.Glyph;
+    }
+
+    /// <summary>Determines whether a font states the symbolic flag of its descriptor (ISO 32000-1, Table 123).</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The font dictionary.</param>
+    /// <returns><see langword="true"/> when the descriptor sets bit 3, the symbolic flag.</returns>
+    /// <remarks>
+    /// A symbolic font maps its codes through the character map of its program, so its encoding is not what
+    /// decides which glyph a code paints. The part 4 corpus carries symbolic TrueType subsets whose pages paint
+    /// the code 1, which their named encoding does not define, and the reference validator accepts them.
+    /// </remarks>
+    private static bool IsSymbolic(PdfFileReader reader, PdfDictionary font)
+    {
+        const long Symbolic = 4;
+
+        var descriptor = reader.ResolveDictionary(font.Get("FontDescriptor"));
+
+        return ((descriptor?.GetInteger("Flags") ?? 0L) & Symbolic) != 0;
     }
 
     /// <summary>Maps a code of a composite font to a glyph of the program.</summary>
