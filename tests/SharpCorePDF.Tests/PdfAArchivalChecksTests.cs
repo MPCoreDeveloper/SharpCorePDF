@@ -681,6 +681,268 @@ public sealed class PdfAArchivalChecksTests
             requirement => requirement.Contains("carries no glyph", StringComparison.Ordinal));
     }
 
+    /// <summary>A Type 1C font's widths are judged against the advances its charstrings state (6.2.11.5-1).</summary>
+    [Fact]
+    public async Task Refuses_a_type1c_font_whose_widths_disagree_with_the_program()
+    {
+        var source = ProgramDocument(
+            "BT /F1 12 Tf (AB) Tj ET",
+            "/Subtype /Type1C",
+            Cff(cidKeyed: false, (34, 600), (35, 500)),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Test /Encoding /WinAnsiEncoding /FirstChar 65 /LastChar 66 "
+            + "/Widths [600 999] /FontDescriptor 6 0 R >>",
+            Type1Descriptor(string.Empty));
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("glyph width", StringComparison.Ordinal));
+    }
+
+    /// <summary>A Type 1C font may not paint a glyph its program carries no charstring for (6.2.11.4.1-2).</summary>
+    [Fact]
+    public async Task Refuses_a_type1c_font_whose_encoding_names_a_glyph_the_program_lacks()
+    {
+        var source = ProgramDocument(
+            "BT /F1 12 Tf (AB) Tj ET",
+            "/Subtype /Type1C",
+            Cff(cidKeyed: false, (34, 600), (35, 500)),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Test /Encoding << /Type /Encoding /Differences [65 /A /Gone] >> "
+            + "/FirstChar 65 /LastChar 66 /Widths [600 500] /FontDescriptor 6 0 R >>",
+            Type1Descriptor(string.Empty));
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("carries no glyph", StringComparison.Ordinal));
+    }
+
+    /// <summary>A CID-keyed program answers a CID through its charset (6.2.11.4.1-2).</summary>
+    [Fact]
+    public async Task Refuses_a_cid_keyed_program_asked_for_a_cid_its_charset_does_not_state()
+    {
+        var source = ProgramDocument(
+            "BT /F1 12 Tf <0009> Tj ET",
+            "/Subtype /CIDFontType0C",
+            Cff(cidKeyed: true, (41, 764)),
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding /Identity-H /DescendantFonts [6 0 R] >>",
+            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Test "
+            + "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R >>",
+            "<< /Type /FontDescriptor /FontName /Test /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 "
+            + "/Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile3 8 0 R >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("carries no glyph", StringComparison.Ordinal));
+    }
+
+    /// <summary>A Type 3 glyph's width is the one its procedure states, and the two must agree (6.2.11.5-1).</summary>
+    [Fact]
+    public async Task Refuses_a_type3_font_whose_width_disagrees_with_its_glyph_procedure()
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("BT /F1 12 Tf (A) Tj ET"));
+        builder.Add(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] "
+            + "/CharProcs << /A 6 0 R >> /Encoding << /Type /Encoding /Differences [65 /A] >> "
+            + "/FirstChar 65 /LastChar 65 /Widths [900] /Resources << >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("1000 0 0 0 1000 1000 d1 0 0 m 1000 0 l 1000 1000 l f"));
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, _) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("glyph procedure", StringComparison.Ordinal));
+    }
+
+    /// <summary>A Type 1C font whose names and advances agree with its program passes the glyph clauses.</summary>
+    [Fact]
+    public void Accepts_a_type1c_font_whose_program_agrees_with_the_dictionary()
+    {
+        var source = ProgramDocument(
+            "BT /F1 12 Tf (AB) Tj ET",
+            "/Subtype /Type1C",
+            Cff(cidKeyed: false, (34, 600), (35, 500)),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Test /Encoding /WinAnsiEncoding /FirstChar 65 /LastChar 66 "
+            + "/Widths [600 500] /FontDescriptor 6 0 R >>",
+            Type1Descriptor("/CharSet (/A/B)"));
+
+        var unsatisfied = new List<string>();
+        PdfARequirements.CheckGlyphs(Open(source), PdfAProfile.PdfA2B, unsatisfied);
+
+        Assert.Empty(unsatisfied);
+    }
+
+    /// <summary>Builds a one-page document whose font is object 5 and whose font program follows the objects.</summary>
+    /// <param name="content">The content stream.</param>
+    /// <param name="programEntries">The dictionary entries of the font program stream.</param>
+    /// <param name="program">The bytes of the font program.</param>
+    /// <param name="objects">The objects after the page: the font dictionary, any descendant, the descriptor.</param>
+    /// <returns>The bytes of the document.</returns>
+    private static byte[] ProgramDocument(string content, string programEntries, byte[] program, params string[] objects)
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+
+        builder.Add(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R "
+            + "/Resources << /Font << /F1 5 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes(content));
+
+        foreach (var entry in objects)
+        {
+            builder.Add(entry);
+        }
+
+        builder.AddStream(programEntries, program);
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+        return builder.Build(catalog);
+    }
+
+    /// <summary>The font descriptor of a Type 1 font, which names its program as object 7.</summary>
+    /// <param name="entries">The entries the test adds, such as a <c>/CharSet</c>.</param>
+    /// <returns>The dictionary.</returns>
+    private static string Type1Descriptor(string entries) =>
+        "<< /Type /FontDescriptor /FontName /Test /Flags 32 /FontBBox [0 0 1000 1000] /ItalicAngle 0 "
+        + "/Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 " + entries + " /FontFile3 7 0 R >>";
+
+    /// <summary>Builds a CFF program whose glyphs state the advances a test asks for.</summary>
+    /// <param name="cidKeyed">Whether the program is CID-keyed, which a CIDFontType0 embeds.</param>
+    /// <param name="glyphs">The glyphs after <c>.notdef</c>: the string id or CID of each, and its advance.</param>
+    /// <returns>The bytes of the program.</returns>
+    private static byte[] Cff(bool cidKeyed, params (int Id, int Advance)[] glyphs)
+    {
+        List<byte[]> charStrings = [[14]];
+
+        foreach (var glyph in glyphs)
+        {
+            // hmoveto takes one argument, so a second one is the advance the glyph states.
+            charStrings.Add([.. CharStringNumber(glyph.Advance), 139, 22]);
+        }
+
+        var charset = new List<byte> { 0 };
+
+        foreach (var glyph in glyphs)
+        {
+            charset.Add((byte)(glyph.Id >> 8));
+            charset.Add((byte)(glyph.Id & 0xFF));
+        }
+
+        var topLength = cidKeyed ? 42 : 23;
+        var charsetOffset = 4 + 9 + 5 + topLength + 4;
+        var charStringsOffset = charsetOffset + charset.Count;
+        var data = 1;
+
+        foreach (var item in charStrings)
+        {
+            data += item.Length;
+        }
+
+        var charStringsLength = 2 + 1 + ((charStrings.Count + 1) * 4) + data - 1;
+        var privateOffset = charStringsOffset + charStringsLength;
+        var program = new List<byte> { 1, 0, 4, 4 };
+
+        program.AddRange([0, 1, 1, 1, 5, (byte)'T', (byte)'e', (byte)'s', (byte)'t']);
+
+        var top = new List<byte>();
+        top.AddRange(DictNumber(charsetOffset));
+        top.Add(15);
+        top.AddRange(DictNumber(charStringsOffset));
+        top.Add(17);
+        top.AddRange(DictNumber(4));
+        top.AddRange(DictNumber(privateOffset));
+        top.Add(18);
+
+        if (cidKeyed)
+        {
+            // The registry and ordering are string ids this test never reads, and one dictionary serves every glyph.
+            top.AddRange([139, 139, 139, 12, 30]);
+            top.AddRange(DictNumber(privateOffset + 4));
+            top.AddRange([12, 36]);
+            top.AddRange(DictNumber(privateOffset + 20));
+            top.AddRange([12, 37]);
+        }
+
+        program.AddRange([0, 1, 1, 1, (byte)(top.Count + 1)]);
+        program.AddRange(top);
+        program.AddRange([0, 0, 0, 0]);
+        program.AddRange(charset);
+        program.AddRange([(byte)(charStrings.Count >> 8), (byte)(charStrings.Count & 0xFF), 4]);
+
+        var offset = 1;
+        program.AddRange(Offset(offset));
+
+        foreach (var item in charStrings)
+        {
+            offset += item.Length;
+            program.AddRange(Offset(offset));
+        }
+
+        foreach (var item in charStrings)
+        {
+            program.AddRange(item);
+        }
+
+        program.AddRange([139, 20, 139, 21]);
+
+        if (!cidKeyed)
+        {
+            return [.. program];
+        }
+
+        var fontDictionary = new List<byte>();
+        fontDictionary.AddRange(DictNumber(4));
+        fontDictionary.AddRange(DictNumber(privateOffset));
+        fontDictionary.Add(18);
+        program.AddRange([0, 1, 1, 1, (byte)(fontDictionary.Count + 1)]);
+        program.AddRange(fontDictionary);
+        program.Add(0);
+
+        for (var glyph = 1; glyph < charStrings.Count; glyph++)
+        {
+            program.Add(0);
+        }
+
+        return [.. program];
+    }
+
+    /// <summary>Encodes one number of a charstring, in the shortest form the format states it in.</summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The bytes.</returns>
+    private static byte[] CharStringNumber(int value) => value switch
+    {
+        >= -107 and <= 107 => [(byte)(value + 139)],
+        >= 108 and <= 1131 => [(byte)(247 + ((value - 108) / 256)), (byte)((value - 108) % 256)],
+        _ => [28, (byte)(value >> 8), (byte)(value & 0xFF)],
+    };
+
+    /// <summary>Encodes one number of a DICT, in the five-byte form that keeps a dictionary's length fixed.</summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The bytes.</returns>
+    private static byte[] DictNumber(int value) =>
+        [29, (byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value];
+
+    /// <summary>Encodes one four-byte offset of an INDEX.</summary>
+    /// <param name="value">The offset.</param>
+    /// <returns>The bytes.</returns>
+    private static byte[] Offset(int value) =>
+        [(byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value];
+
     /// <summary>A simple font's width array must cover FirstChar..LastChar exactly.</summary>
     [Fact]
     public async Task Refuses_a_simple_font_with_a_widths_array_of_the_wrong_length()

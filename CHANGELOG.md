@@ -30,16 +30,28 @@ version that was published on 2026-12-11.
 
 - **The PDF/A preflight refuses what the reference validator refuses, and stops refusing documents that
   conform.** Measured with veraPDF 1.30.4 over the pinned corpus (`bb75f4f`, 2,074 files, five profiles) on
-  2026-12-25: false successes 148 → **120** (1b 18, 2b 41, 2u 8, 3b 0, 4 53) and over-refusals 32 → **18**
+  2026-12-25: false successes 148 → **98** (1b 17, 2b 32, 2u 8, 3b 0, 4 41) and over-refusals 32 → **18**
   (1b 4, 2b 3, 2u 0, 3b 0, 4 11), with no fault, crash or timeout. The `--max-false-success` ratchet in
-  `robustness.yml` is 120; `docs/validation.md` records the table and the list of clauses that remain.
-  - **The font-program rules** took 128 to 120. The preflight walks the text-showing operators of every page and
-    form XObject, maps each code to a glyph through the encoding and the embedded program, and judges what it
-    reaches against the program: the widths the font dictionary states against the advances the program carries
-    (6.2.11.5-1, one thousandth of an em of tolerance), a text-showing operator that reaches `.notdef`
-    (6.2.11.8-1, in every rendering mode), and a glyph the program does not carry (6.2.11.4.1-2, which exempts
-    rendering mode 3). Read over `FontFile2` (TrueType and `CIDFontType2`) programs; CFF and Type 3 need a
-    charstring reader and stay on the list.
+  `robustness.yml` is 98; `docs/validation.md` records the table and the list of clauses that remain.
+  - **The Compact Font Format and Type 3 programs** took 120 to 98. `CffFont` reads a `Type1C` or
+    `CIDFontType0C` program: the charstrings INDEX, the charset (a name for a simple font, a CID for a
+    `CIDFontType0`), the private dictionaries with their default and nominal advance, and the one operator of a
+    charstring that states an advance — the first stack-clearing one, whose subroutines are followed because a
+    stem may live in one. A Type 3 glyph states its width in the `d0` or `d1` its procedure opens with. The same
+    three clauses are then judged over them: widths (6.2.11.5-1), `.notdef` (6.2.11.8-1) and glyph coverage
+    (6.2.11.4.1-2). A code whose encoding names no glyph at all is read as the `.notdef` a renderer paints, which
+    is what the reference validator reads it as. Type 1, `MMType1` and Type 3 fonts are now read by the glyph
+    walk, which used to pass over them. An attempt at the `/CharSet` completeness rule was reverted: the
+    reference validator accepts a subset whose entry omits a glyph the charset names, so the rule refused a
+    conforming file.
+  - **The font-program rules over TrueType programs** took 128 to 120. The preflight walks the text-showing
+    operators of every page and form XObject, maps each code to a glyph through the encoding and the embedded
+    program, and judges what it reaches against the program: the widths the font dictionary states against the
+    advances the program carries (6.2.11.5-1, one thousandth of an em of tolerance), a text-showing operator
+    that reaches `.notdef` (6.2.11.8-1, in every rendering mode), and a glyph the program does not carry
+    (6.2.11.4.1-2, which exempts rendering mode 3). Read over `FontFile2` (TrueType and `CIDFontType2`) programs
+    in that slice; the CFF and Type 3 programs followed in the one above. A glyph the program carries with an
+    empty outline is present: the reference validator accepts a subset whose space glyph has no outline.
   - **Three per-part differences** took the count from 139 to 128: a part 1 **widget** must carry an appearance
     (6.9-2) even though no other part 1 annotation must (part 2's 6.3.3-1 covers them, with its own
     exceptions); part 1 fixes the **DeviceN** colorant limit at eight where part 2 allows thirty-two (6.1.12-9
@@ -61,7 +73,7 @@ version that was published on 2026-12-11.
   - `docs/tools/validate-preflight-corpus.py` grows `--judge-batch` (one veraPDF process per 25 files) and
     `--match` (a path filter), which is what makes the 2,074-file measurement take minutes instead of hours; the
     verdict of a file does not depend on what else is in its batch. `PdfAArchivalChecksTests` grows from 104 to
-    120 tests.
+    125 tests.
 - **The 6.1.13 bounds now reach the numbers inside streams.** `PdfASyntaxChecks` scans the decoded payload of
   every object stream: the byte scan skips everything behind a `stream` keyword, and the writer flattens an
   object stream into ordinary objects, so an integer outside the signed 32-bit range used to travel from a

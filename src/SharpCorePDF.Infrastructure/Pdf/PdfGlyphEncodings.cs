@@ -355,6 +355,121 @@ internal static class PdfGlyphEncodings
     /// <summary>The <c>MacRomanEncoding</c> table, built once, for the same reason.</summary>
     private static readonly string?[] MacRoman = BuildMacRoman();
 
+    /// <summary>The names the printable ASCII range is written with, from the space to the tilde.</summary>
+    /// <remarks>
+    /// The table of characters cannot be turned into this one: it states an apostrophe and a grave accent as
+    /// the typographic characters a reader sees, where a font program names the glyphs <c>quotesingle</c> and
+    /// <c>grave</c>. The range is short and constant, so it is written out.
+    /// </remarks>
+    private static readonly string[] AsciiGlyphNames = (
+        "space exclam quotedbl numbersign dollar percent ampersand quotesingle parenleft parenright"
+        + " asterisk plus comma hyphen period slash zero one two three four five six seven eight nine"
+        + " colon semicolon less equal greater question at"
+        + " A B C D E F G H I J K L M N O P Q R S T U V W X Y Z"
+        + " bracketleft backslash bracketright asciicircum underscore grave"
+        + " a b c d e f g h i j k l m n o p q r s t u v w x y z"
+        + " braceleft bar braceright asciitilde")
+        .Split(' ');
+
+    /// <summary>The names a character outside ASCII is written with where a font program names it differently.</summary>
+    private static readonly Dictionary<char, string> GlyphNameOverrides = new()
+    {
+        ['\u00A0'] = "space",
+        ['\u00AD'] = "hyphen",
+    };
+
+    /// <summary>The name of every character the table of names states, built from the table of characters.</summary>
+    private static readonly Dictionary<char, string> CharacterNames = BuildCharacterNames();
+
+    /// <summary>The glyph names of the <c>WinAnsiEncoding</c> table.</summary>
+    private static readonly string?[] WinAnsiGlyphNames = BuildGlyphNames(WinAnsi);
+
+    /// <summary>The glyph names of the <c>StandardEncoding</c> table.</summary>
+    private static readonly string?[] StandardGlyphNames = BuildGlyphNames(Standard);
+
+    /// <summary>The glyph names of the <c>MacRomanEncoding</c> table.</summary>
+    private static readonly string?[] MacRomanGlyphNames = BuildGlyphNames(MacRoman);
+
+    /// <summary>Builds the table of glyph names of one base encoding.</summary>
+    /// <param name="characters">The table of characters of that encoding.</param>
+    /// <returns>The table of 256 glyph names.</returns>
+    private static string?[] BuildGlyphNames(string?[] characters)
+    {
+        var table = new string?[characters.Length];
+
+        for (var code = 0; code < characters.Length; code++)
+        {
+            if (characters[code] is not { Length: > 0 } text)
+            {
+                continue;
+            }
+
+            var character = text[0];
+
+            if (code is >= 0x20 and <= 0x7E)
+            {
+                table[code] = AsciiGlyphNames[code - 0x20];
+                continue;
+            }
+
+            table[code] = char.IsAsciiLetterOrDigit(character) ? character.ToString() : NameOfCharacter(character);
+        }
+
+        return table;
+    }
+
+    /// <summary>Finds the glyph name one character is written with.</summary>
+    /// <param name="character">The character.</param>
+    /// <returns>The name, or <see langword="null"/> when the names this library knows state none.</returns>
+    private static string? NameOfCharacter(char character) =>
+        GlyphNameOverrides.TryGetValue(character, out var name) ? name : CharacterNames.GetValueOrDefault(character);
+
+    /// <summary>Builds the reverse of the table of glyph names, once.</summary>
+    /// <returns>The name of each character, the first name a character has winning.</returns>
+    private static Dictionary<char, string> BuildCharacterNames()
+    {
+        var names = new Dictionary<char, string>();
+
+        foreach (var entry in GlyphNames)
+        {
+            names.TryAdd(entry.Value, entry.Key);
+        }
+
+        return names;
+    }
+
+    /// <summary>Gets the table of glyph names of a base encoding.</summary>
+    /// <param name="name">The encoding name, without the leading slash, or <see langword="null"/>.</param>
+    /// <param name="table">The table of 256 glyph names, when the encoding is one this library knows.</param>
+    /// <returns><see langword="true"/> when the encoding is known.</returns>
+    /// <remarks>
+    /// A font program is asked for the glyph a code names, not for the character, so the clauses that judge a
+    /// program against the text a page paints need the name rather than the character
+    /// <see cref="TryGetBaseEncoding"/> states. Every name here agrees with what
+    /// <see cref="FromGlyphName"/> reads back, and it is the name the encodings are defined with.
+    /// </remarks>
+    public static bool TryGetBaseGlyphNames(string? name, out string?[] table)
+    {
+        switch (name)
+        {
+            case null or "" or "WinAnsiEncoding":
+                table = WinAnsiGlyphNames;
+                return true;
+
+            case "StandardEncoding":
+                table = StandardGlyphNames;
+                return true;
+
+            case "MacRomanEncoding":
+                table = MacRomanGlyphNames;
+                return true;
+
+            default:
+                table = [];
+                return false;
+        }
+    }
+
     /// <summary>Resolves a glyph name to the character it names.</summary>
     /// <param name="name">The glyph name, without the leading slash.</param>
     /// <returns>The character, or <see langword="null"/> when the name is not one this library knows.</returns>

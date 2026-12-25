@@ -20,6 +20,50 @@ internal static partial class PdfARequirements
         public PdfFont? Font { get; set; }
     }
 
+    /// <summary>What a code reaches in the embedded program, which is what the three clauses judge.</summary>
+    private enum GlyphReach
+    {
+        /// <summary>The code cannot be mapped, so no clause is judged on it.</summary>
+        Unknown,
+
+        /// <summary>The code paints a glyph the program carries.</summary>
+        Glyph,
+
+        /// <summary>The code paints <c>.notdef</c>, or its encoding names no glyph at all.</summary>
+        NotDef,
+
+        /// <summary>The code names a glyph the program does not carry.</summary>
+        Missing,
+    }
+
+    /// <summary>The program a font embeds, either a TrueType one or a Compact Font Format one.</summary>
+    private sealed class FontProgram
+    {
+        /// <summary>Gets the TrueType program, or <see langword="null"/> when the font embeds another kind.</summary>
+        public TrueTypeFont? TrueType { get; init; }
+
+        /// <summary>Gets the Compact Font Format program, or <see langword="null"/>.</summary>
+        public CffFont? Compact { get; init; }
+
+        /// <summary>Gets the number of glyphs the program defines.</summary>
+        public int GlyphCount => TrueType?.GlyphCount ?? Compact!.GlyphCount;
+
+        /// <summary>Gets the advance of one glyph in thousandths of an em.</summary>
+        /// <param name="glyph">The glyph number.</param>
+        /// <returns>The advance.</returns>
+        public double AdvanceWidth(int glyph)
+        {
+            if (Compact is { } compact)
+            {
+                return compact.GetAdvanceWidth(glyph);
+            }
+
+            return TrueType is { UnitsPerEm: > 0 } truetype
+                ? truetype.GetAdvanceWidth((ushort)glyph) * 1000d / truetype.UnitsPerEm
+                : 0d;
+        }
+    }
+
     /// <summary>Checks the glyphs a document paints through an embedded program against that program.</summary>
     /// <param name="reader">The source document.</param>
     /// <param name="profile">The profile the document would be written for.</param>
@@ -222,10 +266,25 @@ internal static partial class PdfARequirements
     {
         var name = font.GetName("BaseFont") ?? "(unnamed)";
         var profileName = PdfAProfileRules.Name(profile);
-        var composite = string.Equals(font.GetName("Subtype"), "Type0", StringComparison.Ordinal);
+        var subtype = font.GetName("Subtype");
+        var composite = string.Equals(subtype, "Type0", StringComparison.Ordinal);
 
-        if (!composite && !string.Equals(font.GetName("Subtype"), "TrueType", StringComparison.Ordinal))
+        if (!composite && subtype is not ("TrueType" or "Type1" or "MMType1" or "Type3"))
         {
+            return;
+        }
+
+        // A Type 3 font embeds no glyph program: its glyphs are the procedures of /CharProcs, and the width
+        // a procedure states is the one clause 6.2.11.5-1 judges it by.
+        if (string.Equals(subtype, "Type3", StringComparison.Ordinal))
+        {
+            Report(
+                unsatisfied,
+                Type3Widths(reader, font, use),
+                "states a glyph width its glyph procedure does not agree with",
+                name,
+                profileName);
+
             return;
         }
 
@@ -245,11 +304,13 @@ internal static partial class PdfARequirements
             }
         }
 
-        if (Program(reader, font) is { } program)
+        var program = Program(reader, font);
+
+        if (program is not null)
         {
             foreach (var code in use.Any)
             {
-                if (GlyphOf(reader, font, use, program, code, composite, out var any) && any == 0)
+                if (GlyphOf(reader, font, use, program, code, composite, out _) == GlyphReach.NotDef)
                 {
                     notdef.Add(code);
                 }
@@ -257,7 +318,15 @@ internal static partial class PdfARequirements
 
             foreach (var code in use.Rendered)
             {
-                if (!GlyphOf(reader, font, use, program, code, composite, out var glyph) || glyph == 0)
+                var reach = GlyphOf(reader, font, use, program, code, composite, out var glyph);
+
+                if (reach == GlyphReach.Missing)
+                {
+                    missing.Add(code);
+                    continue;
+                }
+
+                if (reach != GlyphReach.Glyph)
                 {
                     continue;
                 }
@@ -269,7 +338,7 @@ internal static partial class PdfARequirements
                 }
 
                 if (DictionaryWidth(reader, font, code, composite) is { } stated
-                    && Math.Abs(WidthOf(program, glyph) - stated) > 1d)
+                    && Math.Abs(program.AdvanceWidth(glyph) - stated) > 1d)
                 {
                     widths.Add(code);
                 }
@@ -309,13 +378,13 @@ internal static partial class PdfARequirements
         switch (reader.Resolve(font.Get("Encoding")))
         {
             case null:
-                return PdfGlyphEncodings.TryGetBaseEncoding(null, out var fallback) ? fallback : null;
+                return PdfGlyphEncodings.TryGetBaseGlyphNames(null, out var fallback) ? fallback : null;
 
             case PdfName name:
-                return PdfGlyphEncodings.TryGetBaseEncoding(name.Value, out var stated) ? stated : null;
+                return PdfGlyphEncodings.TryGetBaseGlyphNames(name.Value, out var stated) ? stated : null;
 
             case PdfDictionary dictionary:
-                if (!PdfGlyphEncodings.TryGetBaseEncoding(dictionary.GetName("BaseEncoding"), out var baseTable))
+                if (!PdfGlyphEncodings.TryGetBaseGlyphNames(dictionary.GetName("BaseEncoding"), out var baseTable))
                 {
                     return null;
                 }
@@ -362,21 +431,44 @@ internal static partial class PdfARequirements
         }
     }
 
-    /// <summary>Reads the TrueType program a font embeds, or <see langword="null"/> when it embeds none this library reads.</summary>
+    /// <summary>Reads the program a font embeds, or <see langword="null"/> when it embeds none this library reads.</summary>
     /// <param name="reader">The source document.</param>
     /// <param name="font">The font dictionary.</param>
     /// <returns>The program, or <see langword="null"/>.</returns>
-    private static TrueTypeFont? Program(PdfFileReader reader, PdfDictionary font)
+    /// <remarks>
+    /// Two kinds of program are read: the TrueType outlines of <c>/FontFile2</c>, and the Compact Font Format
+    /// outlines a <c>/FontFile3</c> states as <c>Type1C</c> or <c>CIDFontType0C</c>. A Type 1 program of the
+    /// older <c>/FontFile</c> form, and an <c>OpenType</c> wrapper, are left out.
+    /// </remarks>
+    private static FontProgram? Program(PdfFileReader reader, PdfDictionary font)
     {
-        if (PdfFontDescriptorLookup.Find(reader, font) is not { } descriptor
-            || reader.Resolve(descriptor.Get("FontFile2")) is not PdfStream stream)
+        if (PdfFontDescriptorLookup.Find(reader, font) is not { } descriptor)
+        {
+            return null;
+        }
+
+        if (reader.Resolve(descriptor.Get("FontFile2")) is PdfStream outlines && TryDecode(reader, outlines, out var bytes))
+        {
+            try
+            {
+                return new FontProgram { TrueType = TrueTypeFont.Parse(bytes) };
+            }
+            catch (Exception exception) when (exception is PdfSourceFormatException or PdfUnsupportedFeatureException or NotSupportedException or ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        if (reader.Resolve(descriptor.Get("FontFile3")) is not PdfStream compact
+            || compact.Dictionary.GetName("Subtype") is not ("Type1C" or "CIDFontType0C")
+            || !TryDecode(reader, compact, out var program))
         {
             return null;
         }
 
         try
         {
-            return TrueTypeFont.Parse(PdfFilters.Decode(stream, reader.SourceName, reader.Options.MaxDecodedStreamBytes));
+            return new FontProgram { Compact = CffFont.Parse(program) };
         }
         catch (Exception exception) when (exception is PdfSourceFormatException or PdfUnsupportedFeatureException or NotSupportedException or ArgumentException)
         {
@@ -384,7 +476,7 @@ internal static partial class PdfARequirements
         }
     }
 
-    /// <summary>Finds the glyph one code paints, or <see langword="false"/> when the code cannot be mapped.</summary>
+    /// <summary>Finds the glyph one code paints, or what the code reaches when it reaches none.</summary>
     /// <param name="reader">The source document.</param>
     /// <param name="font">The font dictionary.</param>
     /// <param name="use">The codes collected for the font, which carry the encoding table.</param>
@@ -392,38 +484,135 @@ internal static partial class PdfARequirements
     /// <param name="code">The code.</param>
     /// <param name="composite">Whether the font is a composite one.</param>
     /// <param name="glyph">The glyph the code maps to.</param>
-    /// <returns><see langword="true"/> when a glyph was found.</returns>
-    private static bool GlyphOf(
+    /// <returns>What the code reaches.</returns>
+    private static GlyphReach GlyphOf(
         PdfFileReader reader,
         PdfDictionary font,
         FontUse use,
-        TrueTypeFont program,
+        FontProgram program,
         int code,
         bool composite,
-        out ushort glyph)
+        out int glyph) =>
+        composite
+            ? CompositeReach(reader, font, program, code, out glyph)
+            : SimpleReach(reader, font, use, program, code, out glyph);
+
+    /// <summary>Maps a code of a simple font to a glyph of the program, through the font's encoding.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The font dictionary.</param>
+    /// <param name="use">The codes collected for the font.</param>
+    /// <param name="program">The embedded program.</param>
+    /// <param name="code">The code.</param>
+    /// <param name="glyph">The glyph the code maps to.</param>
+    /// <returns>What the code reaches.</returns>
+    private static GlyphReach SimpleReach(
+        PdfFileReader reader,
+        PdfDictionary font,
+        FontUse use,
+        FontProgram program,
+        int code,
+        out int glyph)
     {
         glyph = 0;
 
-        if (composite)
+        if (program.Compact is { } compact)
         {
-            return CompositeGlyph(reader, font, code, out glyph);
+            // A CFF names its glyphs, so the name the encoding gives the code is what the program is asked for.
+            if (GlyphNames(reader, font) is not { } names || code < 0 || code >= names.Length)
+            {
+                return GlyphReach.Unknown;
+            }
+
+            if (names[code] is not { } name)
+            {
+                return GlyphReach.NotDef;
+            }
+
+            if (compact.GlyphForName(name) is not { } found)
+            {
+                return GlyphReach.Missing;
+            }
+
+            glyph = found;
+
+            return glyph == 0 ? GlyphReach.NotDef : GlyphReach.Glyph;
         }
 
-        // A simple font's code names a glyph through its encoding; the name is what the program's character
-        // map is asked for. A code the encoding leaves unmapped is one the rule cannot judge.
+        // A TrueType program is asked for the character the name stands for, which is what its character map
+        // is keyed by. A code the encoding leaves unmapped is one the rule cannot judge.
         if (use.Font?.Encoding is not { } encoding || code < 0 || code >= encoding.Length)
         {
-            return false;
+            return GlyphReach.Unknown;
         }
 
-        if (encoding[code] is not { } name)
+        if (encoding[code] is not { } named
+            || PdfGlyphEncodings.FromGlyphName(named) is not { } character
+            || !program.TrueType!.TryGetMappedGlyph(character, out var mapped))
         {
-            return false;
+            return GlyphReach.Unknown;
         }
 
-        return PdfGlyphEncodings.FromGlyphName(name) is { } character
-            && program.TryGetMappedGlyph(character, out glyph);
+        glyph = mapped;
+
+        return glyph == 0 ? GlyphReach.NotDef : GlyphReach.Glyph;
     }
+
+    /// <summary>Maps a code of a composite font to a glyph of the program.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The Type 0 font dictionary.</param>
+    /// <param name="program">The embedded program.</param>
+    /// <param name="code">The code.</param>
+    /// <param name="glyph">The glyph the code maps to.</param>
+    /// <returns>What the code reaches.</returns>
+    private static GlyphReach CompositeReach(
+        PdfFileReader reader,
+        PdfDictionary font,
+        FontProgram program,
+        int code,
+        out int glyph)
+    {
+        glyph = 0;
+
+        // A CID-keyed program answers a CID with a glyph through its charset, in place of a CIDToGIDMap.
+        if (program.Compact is { } compact)
+        {
+            if (CidOf(reader, font, code) is not { } cid)
+            {
+                return GlyphReach.Unknown;
+            }
+
+            if (compact.GlyphForCid(cid) is not { } found)
+            {
+                return GlyphReach.Missing;
+            }
+
+            glyph = found;
+
+            return glyph == 0 ? GlyphReach.NotDef : GlyphReach.Glyph;
+        }
+
+        if (!CompositeGlyph(reader, font, code, out var mapped))
+        {
+            return GlyphReach.Unknown;
+        }
+
+        glyph = mapped;
+
+        return glyph == 0 ? GlyphReach.NotDef : GlyphReach.Glyph;
+    }
+
+    /// <summary>Reads the CID a composite font's code names, under the identity encodings this library reads.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The Type 0 font dictionary.</param>
+    /// <param name="code">The code.</param>
+    /// <returns>The CID, or <see langword="null"/> when the code names none this library reads.</returns>
+    private static int? CidOf(PdfFileReader reader, PdfDictionary font, int code) =>
+        code is >= 0 and <= ushort.MaxValue
+        && reader.Resolve(font.Get("Encoding")) is PdfName { Value: "Identity-H" or "Identity-V" }
+        && reader.ResolveArray(font.Get("DescendantFonts"))?.Items is [var descendant, ..]
+        && reader.ResolveDictionary(descendant) is not null
+            ? code
+            : null;
 
     /// <summary>Finds the glyph a composite font's code paints.</summary>
     /// <param name="reader">The source document.</param>
@@ -533,12 +722,84 @@ internal static partial class PdfARequirements
         return null;
     }
 
-    /// <summary>Reads one glyph's advance from the program in thousandths of an em.</summary>
-    /// <param name="program">The embedded program.</param>
-    /// <param name="glyph">The glyph.</param>
-    /// <returns>The advance.</returns>
-    private static double WidthOf(TrueTypeFont program, ushort glyph) =>
-        program.UnitsPerEm <= 0 ? 0d : program.GetAdvanceWidth(glyph) * 1000d / program.UnitsPerEm;
+    /// <summary>Judges the widths a Type 3 font's glyph procedures state against the font dictionary.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The font dictionary.</param>
+    /// <param name="use">The codes collected for the font.</param>
+    /// <returns>The codes whose stated width the procedure does not agree with.</returns>
+    /// <remarks>
+    /// A Type 3 glyph is a content stream, and the width it states is the first operand of the <c>d0</c> or
+    /// <c>d1</c> it opens with, in the glyph space its <c>/FontMatrix</c> maps to text space.
+    /// </remarks>
+    private static SortedSet<int> Type3Widths(PdfFileReader reader, PdfDictionary font, FontUse use)
+    {
+        var wrong = new SortedSet<int>();
+
+        if (reader.ResolveDictionary(font.Get("CharProcs")) is not { } procedures
+            || GlyphNames(reader, font) is not { } names)
+        {
+            return wrong;
+        }
+
+        foreach (var code in use.Rendered)
+        {
+            if (code < 0 || code >= names.Length || names[code] is not { } name
+                || reader.Resolve(procedures.Get(name)) is not PdfStream procedure
+                || !TryReadContent(reader, procedure, out var data)
+                || DictionaryWidth(reader, font, code, composite: false) is not { } stated
+                || ProcedureWidth(data, Type3Scale(reader, font)) is not { } inProcedure)
+            {
+                continue;
+            }
+
+            if (Math.Abs(inProcedure - stated) > 1d)
+            {
+                wrong.Add(code);
+            }
+        }
+
+        return wrong;
+    }
+
+    /// <summary>Reads the width a Type 3 glyph procedure opens with, in thousandths of an em.</summary>
+    /// <param name="data">The bytes of the procedure.</param>
+    /// <param name="scale">What one unit of the font's glyph space amounts to in thousandths of an em.</param>
+    /// <returns>The width, or <see langword="null"/> when the procedure states none.</returns>
+    private static double? ProcedureWidth(byte[] data, double scale)
+    {
+        var opening = PdfTextScanner.Scan(data).FirstOrDefault(operation => operation.Operator is "d0" or "d1");
+
+        return opening is { Numbers.Count: > 0 } ? opening.Numbers[0] * scale : null;
+    }
+
+    /// <summary>Reads what one unit of a Type 3 font's glyph space amounts to in thousandths of an em.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="font">The font dictionary.</param>
+    /// <returns>The scale, which is one when the matrix is the usual thousandth of an em.</returns>
+    private static double Type3Scale(PdfFileReader reader, PdfDictionary font) =>
+        reader.ResolveArray(font.Get("FontMatrix")) is { Items.Count: > 0 } matrix
+        && ReadNumber(reader.Resolve(matrix.Items[0])) is { } first and > 0
+            ? first * 1000d
+            : 1d;
+
+    /// <summary>Decodes the bytes of one stream, or returns <see langword="false"/> when they cannot be read.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="stream">The stream.</param>
+    /// <param name="data">The bytes.</param>
+    /// <returns><see langword="true"/> when the stream was decoded.</returns>
+    private static bool TryDecode(PdfFileReader reader, PdfStream stream, out byte[] data)
+    {
+        try
+        {
+            data = PdfFilters.Decode(stream, reader.SourceName, reader.Options.MaxDecodedStreamBytes);
+            return true;
+        }
+        catch (Exception exception) when (exception is PdfSourceFormatException or PdfUnsupportedFeatureException or NotSupportedException or ArgumentException)
+        {
+            data = [];
+            return false;
+        }
+    }
 
     /// <summary>Reads the bytes of a content stream, or of an array of them joined.</summary>
     /// <param name="reader">The source document.</param>

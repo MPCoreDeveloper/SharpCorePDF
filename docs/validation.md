@@ -176,7 +176,7 @@ What the checks show and nothing here fixes, stated so that no claim goes furthe
 | Limit | Where it shows | What a caller does |
 | --- | --- | --- |
 | A document that declares PDF 2.0 and draws with one of the 14 standard fonts omits `/FirstChar`, `/LastChar`, `/Widths` and `/FontDescriptor`, which PDF 2.0 withdrew the exemption from | the Arlington check, `FontType1-*-11` on `report.pdf`; accepted in `validation.yml` with the reason beside it | embed a font, or write the document as PDF 1.7 |
-| The PDF/A conversion does not read every rule of ISO 19005: the Level U Unicode character-map rules (`6.2.11.7.2`), the font-program content rules over the programs it does not parse (glyph widths against the program, embedded glyph coverage and `.notdef` references over CFF (`Type1C`, `CIDFontType0C`) and Type 3 fonts — the same three rules are read for `FontFile2` programs — plus `CharSet`/`CIDSet` completeness and TrueType cmap lookup coverage), metadata extension schemas (`6.6.2.3`), permissions dictionaries (`6.1.12`), and the values that need the program's own tables. The descriptor entries, composite-font `/Encoding`, single descendant, `/CIDSystemInfo`, `/CIDToGIDMap`, CMap embedding/UseCMap/WMode, simple-font metrics, TrueType symbolic/non-symbolic encoding and cmap table presence, rendering intents (`6.2.6`), image/form/reference/PostScript XObject entries (`6.2.8`/`6.2.9`), halftone transfer functions (`6.2.5-6`), `Separation`/`DeviceN` colorant consistency and 32-colorant limit (`6.2.4.4`, `6.1.13-9`), Type 3 operators, hexadecimal-string parity (`6.1.6`), syntax numeric/string/name bounds (`6.1.13`), `q`/`Q` nesting and page-boundary sizes are checked | the preflight measurement below, which lists the remaining clauses | judge the result with veraPDF; the library says so in `PdfAProfileWritten` |
+| The PDF/A conversion does not read every rule of ISO 19005: the Level U Unicode character-map rules (`6.2.11.7.2`), the font-program content rules over the programs it does not parse (glyph widths against the program, embedded glyph coverage and `.notdef` references over a Type 1 `/FontFile` program and an `/OpenType` wrapper — the same three rules are read for `FontFile2`, Compact Font Format (`Type1C`, `CIDFontType0C`) and Type 3 programs — plus the embedding requirement, `CharSet`/`CIDSet` completeness and TrueType cmap lookup coverage), metadata extension schemas (`6.6.2.3`), permissions dictionaries (`6.1.12`), and the values that need the program's own tables. The descriptor entries, composite-font `/Encoding`, single descendant, `/CIDSystemInfo`, `/CIDToGIDMap`, CMap embedding/UseCMap/WMode, simple-font metrics, TrueType symbolic/non-symbolic encoding and cmap table presence, rendering intents (`6.2.6`), image/form/reference/PostScript XObject entries (`6.2.8`/`6.2.9`), halftone transfer functions (`6.2.5-6`), `Separation`/`DeviceN` colorant consistency and 32-colorant limit (`6.2.4.4`, `6.1.13-9`), Type 3 operators, hexadecimal-string parity (`6.1.6`), syntax numeric/string/name bounds (`6.1.13`), `q`/`Q` nesting and page-boundary sizes are checked | the preflight measurement below, which lists the remaining clauses | judge the result with veraPDF; the library says so in `PdfAProfileWritten` |
 | A source whose own output intent is not a usable ICC profile, or whose content paints in a space no intent covers, is refused rather than converted | `PdfAConversionResult.UnsatisfiedRequirements` | supply an `OutputIntent` the content was prepared for |
 
 ## Corpus readings, 2026-11-16
@@ -240,35 +240,47 @@ over-refusals (1b 10, 2b 7, 2u 1, 4 14); the three introduced by this slice — 
 unreferenced object, a PDF/A-1b q/Q nesting check where part 1 has no such limit, and a TrueType cmap check that
 did not accept MacRoman — were corrected, with targeted re-checks leaving the false-success count unchanged.
 
-`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 120, the
+`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 98, the
 figure measured below: the run fails when the count of false successes rises above it. Lower it in the change
 that lowers the count.
 
 **Measured again on 2026-12-25** — veraPDF 1.30.4, the pinned corpus (`bb75f4f`), all five profiles, 2,074 files,
-on a workstation. Two slices landed before it: the 6.1.13 bounds now read what no scan of a file's bytes can see
-(the decoded payload of every object stream, and the numbers of every content stream), and the preflight was
-recut to what the reference validator actually tests.
+on a workstation. Three slices landed before it: the 6.1.13 bounds now read what no scan of a file's bytes can
+see (the decoded payload of every object stream, and the numbers of every content stream), the preflight was
+recut to what the reference validator actually tests, and the font-program rules were read over the programs
+they used to pass over.
 
 | Profile | False successes | Over-refusals |
 | --- | ---: | ---: |
-| PDF/A-1b | 18 (was 23) | 4 (was 10) |
-| PDF/A-2b | 41 (was 52) | 3 (was 7) |
+| PDF/A-1b | 17 (was 23) | 4 (was 10) |
+| PDF/A-2b | 32 (was 52) | 3 (was 7) |
 | PDF/A-2u | 8 (was 8) | 0 (was 1) |
 | PDF/A-3b | 0 (was 0) | 0 (was 0) |
-| PDF/A-4 | 53 (was 65) | 11 (was 14) |
-| **all five** | **120 (was 148)** | **18 (was 32)** |
+| PDF/A-4 | 41 (was 65) | 11 (was 14) |
+| **all five** | **98 (was 148)** | **18 (was 32)** |
 
-No fault, crash or timeout. The ratchet above is this measurement. It came down in two steps. The first (139)
+No fault, crash or timeout. The ratchet above is this measurement. It came down in three steps. The first (139)
 was three rules driven by the per-part differences below: a part 1 **widget** must carry an appearance (6.9-2)
 even though no other part 1 annotation must, part 1 fixes the **DeviceN** colorant limit at eight where part 2
 allows thirty-two (6.1.12-9 against 6.1.13-9), and an **inline image** states a filter from ISO 32000-1's table —
-LZW, Crypt, JPX and JBIG2 are outside it (6.1.10-1). The second (120) is the font-program rules: the preflight
-now walks the text-showing operators of every page and form XObject, maps each code to a glyph through the
-encoding and the program, and judges the glyphs it reaches against the program — the widths the dictionary
-states against the advances the program carries (6.2.11.5-1, tolerance one thousandth of an em), a reference to
-`.notdef` (6.2.11.8-1, in every rendering mode), and a glyph the program does not carry (6.2.11.4.1-2, exempt in
-rendering mode 3). That took 2b from 45 to 41 and 4 from 57 to 53; what it does not reach is the same rules over
-CFF (`Type1C`, `CIDFontType0C`) and Type 3 programs, which need a charstring reader.
+LZW, Crypt, JPX and JBIG2 are outside it (6.1.10-1). The second (120) is the font-program rules over TrueType
+programs: the preflight walks the text-showing operators of every page and form XObject, maps each code to a
+glyph through the encoding and the program, and judges the glyphs it reaches against the program — the widths the
+dictionary states against the advances the program carries (6.2.11.5-1, tolerance one thousandth of an em), a
+reference to `.notdef` (6.2.11.8-1, in every rendering mode), and a glyph the program does not carry
+(6.2.11.4.1-2, exempt in rendering mode 3). That took 2b from 45 to 41 and 4 from 57 to 53.
+
+The third (98) reads the same three rules over the programs that step could not parse: the Compact Font Format
+(`Type1C`, `CIDFontType0C`) and Type 3 glyph procedures. A CFF states the advance of a glyph in its charstring,
+as the first operand of the first stack-clearing operator, so `CffFont` reads the charstrings INDEX, the charset
+(a glyph name for a simple font, a CID for a `CIDFontType0`), the private dictionaries and that one operator —
+following the subroutines, because a stem may be stated inside one. A Type 3 glyph is a content stream, and its
+width is the first operand of the `d0` or `d1` the procedure opens with. A code the encoding names no glyph at
+all is read as the `.notdef` a renderer paints, which is what the reference validator reads it as. That took 1b
+from 18 to 17, 2b from 41 to 32 and 4 from 53 to 41, and it is the first slice that reads Type 1 and `MMType1`
+fonts at all: the glyph walk used to pass over them. An attempt at `/CharSet` completeness (6.2.11.4.2-1) was
+reverted — the reference validator accepts a subset whose entry omits a glyph the charset names (1b
+`6-3-5-t02-pass-b`), so the rule refused a conforming file.
 
 The over-refusals that went were clauses the preflight read more strictly than the profile states, each checked
 against the rule text in `veraPDF-validation-profiles` and against the corpus file that passes:
@@ -297,13 +309,16 @@ those bytes), an **action type no part lists** (the rule is a whitelist; the cor
 dictionary with a `/D` or `/R`** entry (6.3.3-2), a **button whose normal appearance is a single stream**
 (6.3.3-3), and the 6.1.13 bounds of the **object streams and content streams** above.
 
-What is left, by clause, is the same list the section above gives: fonts over the programs the preflight does
-not read — glyph widths, `.notdef` and glyph coverage (6.2.11.5-1, 6.2.11.8-1, 6.2.11.4.1-2) over CFF and Type 3
-programs, `CharSet`/`CIDSet` completeness (6.2.11.4.2-2), TrueType encoding (6.2.11.6-2), and every part's
+What is left, by clause, is the same list the section above gives: fonts over the programs the preflight still
+does not read — glyph widths, `.notdef` and glyph coverage (6.2.11.5-1, 6.2.11.8-1, 6.2.11.4.1-2) over a Type 1
+program of the older `/FontFile` form and an `/OpenType` wrapper — the embedding requirement (6.2.11.4.1-1),
+which no slice has read yet, `CharSet`/`CIDSet` completeness (6.2.11.4.2-1/-2), the TrueType encoding rule
+(6.2.11.6-2), a code outside the encoding that the TrueType walk cannot map to a character, and every part's
 **6.2.11.7.2 Level U Unicode-map rule**, which is all eight of PDF/A-2u's remaining false successes; then the
 JPEG 2000 box rules (6.2.8.3), the XMP extension-schema rules (6.6.2.3), colour used inside Type 3 glyph
 procedures (6.2.4.3-3), the output-intent profile checks (6.2.3-1), overprint mode (6.2.4.2-2), rendering-intent
-values (6.2.6-1), the CID limit (6.1.13-10), and the font-program tables those need. Of the 18 over-refusals that remain,
+values (6.2.6-1), the CID limit (6.1.13-10), the subset tags of part 1 (6.3.5-2/-3), and the font-program tables
+those need. Of the 18 over-refusals that remain,
 two shapes account for most: a document that already conforms but cannot be rewritten into a conforming file (a
 signed part 2 document whose digest covers the whole file, and an object no reference reaches that states an odd
 hexadecimal string), and a resource the analysis reads although the page's content never paints it (an unpainted
