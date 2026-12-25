@@ -45,6 +45,19 @@
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
 
     <!--
+      NuGet's own package validation against the last published version of every package.
+
+      PublicAPI.Shipped.txt already freezes the surface of each layer as text, and that analyzer is what makes
+      a change to it a build error. This is the other half: pack compares the package it just produced with
+      the one nuget.org served - the assemblies, their target frameworks, the dependency groups and the
+      contents - so a break that is not a line in the API text (a leg that silently disappears, a dependency
+      that moves, an assembly that leaves a package) fails the pack instead of reaching a feed. 1.11.0 is the
+      baseline because it is what the feed holds; raise it in the change that publishes.
+    -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>1.11.0</PackageValidationBaselineVersion>
+
+    <!--
       Trimming and Native AOT.
 
       The library reads and writes every PDF byte itself: there is no reflection, no dynamic code

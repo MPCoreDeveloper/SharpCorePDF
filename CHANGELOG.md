@@ -47,6 +47,14 @@ version that was published on 2026-12-11.
 
 ### Changed
 
+- **A pack now checks itself against the package nuget.org last served.** `EnablePackageValidation` with
+  `PackageValidationBaselineVersion 1.11.0` is on for the four layers (`src/Directory.Build.props`), so
+  `dotnet pack` compares the assemblies, their target frameworks, the dependency groups and the contents with
+  the published package and fails on a break that is not a line in the API text — a leg that disappears, a
+  dependency that moves, an assembly that leaves a package. `PublicAPI.Shipped.txt` still freezes the surface
+  as text; this is the other half. Both pack runs of the current tree pass against 1.11.0, and a deliberately
+  wrong baseline fails at restore (`NU1102`), which is what shows the check is engaged rather than skipped.
+  Raising the baseline belongs in the change that publishes the next version.
 - **The two options that did nothing no longer read like promises.** `PdfTrustOptions.CheckTimestampTrust`
   and `PdfLayoutOptions.IncludeImages` both defaulted to `true` and both had no effect. They now default to
   `false`, which is the state the engine is in: image regions are still not part of a block or of an export,
