@@ -124,6 +124,7 @@ internal static partial class PdfARequirements
                 $"the document carries a digital signature, and {PdfAProfileRules.Name(profile)} requires its digest to cover the whole file: the rewrite changes the bytes the signature was made over, so the signature would no longer verify.");
         }
         CheckPages(reader, profile, fonts, filterProblems, unsatisfied, removable, repairable);
+        CheckGlyphs(reader, profile, unsatisfied);
         PdfAContentChecks.Check(reader, profile, outputIntentComponents, unsatisfied);
         PdfASyntaxChecks.Check(reader, profile, unsatisfied);
 

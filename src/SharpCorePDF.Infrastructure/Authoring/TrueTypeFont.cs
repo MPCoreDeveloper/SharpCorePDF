@@ -252,6 +252,17 @@ internal sealed class TrueTypeFont
     /// <returns><see langword="true"/> when the font maps the code point to a real glyph.</returns>
     public bool TryGetGlyph(int codePoint, out ushort glyph) => TryGetCmapGlyph(codePoint, out glyph) && glyph != 0;
 
+    /// <summary>Finds the glyph a code point is mapped to, including the mapping to <c>.notdef</c>.</summary>
+    /// <param name="codePoint">The Unicode code point.</param>
+    /// <param name="glyph">The glyph number, which is zero when the map names <c>.notdef</c>.</param>
+    /// <returns><see langword="true"/> when the font's character map states a glyph for the code point.</returns>
+    /// <remarks>
+    /// The preflight asks two questions of the same map — whether a code paints <c>.notdef</c>, and whether the
+    /// program carries the glyph — and the first is the mapping to zero that <see cref="TryGetGlyph"/> reports
+    /// as no mapping at all.
+    /// </remarks>
+    public bool TryGetMappedGlyph(int codePoint, out ushort glyph) => TryGetCmapGlyph(codePoint, out glyph);
+
     /// <summary>Gets the advance width of a glyph in font units.</summary>
     /// <param name="glyph">The glyph number.</param>
     /// <returns>The advance width.</returns>

@@ -611,6 +611,76 @@ public sealed class PdfAArchivalChecksTests
             requirement => requirement.Contains("inline image", StringComparison.Ordinal));
     }
 
+    /// <summary>A glyph width the dictionary states must agree with the one the program carries (6.2.11.5-1).</summary>
+    [Fact]
+    public async Task Refuses_a_glyph_width_the_font_dictionary_and_the_program_disagree_on()
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("BT /F1 12 Tf (A) Tj ET"));
+        builder.Add("<< /Type /Font /Subtype /TrueType /BaseFont /Test /Encoding /WinAnsiEncoding /FirstChar 65 /LastChar 65 /Widths [999] /FontDescriptor 6 0 R >>");
+        builder.Add("<< /Type /FontDescriptor /FontName /Test /Flags 32 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 7 0 R >>");
+        builder.AddStream(string.Empty, File.ReadAllBytes(TestAssets.EmbeddedFont));
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, _) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("glyph width", StringComparison.Ordinal));
+    }
+
+    /// <summary>A code its encoding names .notdef is the reference 6.2.11.8-1 forbids.</summary>
+    [Fact]
+    public async Task Refuses_a_text_operator_that_names_the_notdef_glyph()
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("BT /F1 12 Tf (A) Tj ET"));
+        builder.Add("<< /Type /Font /Subtype /TrueType /BaseFont /Test /Encoding << /Type /Encoding /Differences [65 /.notdef] >> /FirstChar 65 /LastChar 65 /Widths [500] /FontDescriptor 6 0 R >>");
+        builder.Add("<< /Type /FontDescriptor /FontName /Test /Flags 32 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 7 0 R >>");
+        builder.AddStream(string.Empty, File.ReadAllBytes(TestAssets.EmbeddedFont));
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, _) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains(".notdef", StringComparison.Ordinal));
+    }
+
+    /// <summary>A composite font may not paint a CID the embedded program carries no glyph for (6.2.11.4.1-2).</summary>
+    [Fact]
+    public async Task Refuses_a_composite_font_code_beyond_the_glyphs_the_program_carries()
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>");
+        builder.AddStream(string.Empty, Encoding.ASCII.GetBytes("BT /F1 12 Tf <EA60> Tj ET"));
+        builder.Add("<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding /Identity-H /DescendantFonts [6 0 R] >>");
+        builder.Add("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Test /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /CIDToGIDMap /Identity /FontDescriptor 7 0 R >>");
+        builder.Add("<< /Type /FontDescriptor /FontName /Test /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 8 0 R >>");
+        builder.AddStream(string.Empty, File.ReadAllBytes(TestAssets.EmbeddedFont));
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, _) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("carries no glyph", StringComparison.Ordinal));
+    }
+
     /// <summary>A simple font's width array must cover FirstChar..LastChar exactly.</summary>
     [Fact]
     public async Task Refuses_a_simple_font_with_a_widths_array_of_the_wrong_length()
