@@ -43,6 +43,15 @@ version that was published on 2026-12-11.
   `false`, which is the state the engine is in: image regions are still not part of a block or of an export,
   and a timestamp's time is still not verified here. Both keep their place on their records so the shape does
   not change when the behaviour arrives; chapter 21 and chapter 23 of the manual say the same.
+- **The independent validators move to their current releases, and Dependabot now watches the manifest.**
+  `docs/tools/validation-requirements.txt` pins `pikepdf 10.19.0`, `pyhanko 0.38.2`,
+  `pyhanko-certvalidator 0.33.2`, `pypdf 7.4.2`, `pymupdf 2.3`, `pypdfium2 5.16.0` and `fonttools 4.69.1`;
+  the other five pins were already current. Re-run against the regenerated corpus with the new versions:
+  `validate-text.py`, `validate-encryption.py`, `validate-incremental.py`, `validate-signatures.py` and
+  `validate-pdf.py` all pass, and `validate-xlsx.py` passes on both XLSX examples. `.github/dependabot.yml`
+  gains a `pip` entry for `/docs/tools`: Dependabot's pip fetcher matches a file whose name contains
+  "requirements" and ends in `.txt`, so the pins get a weekly pull request instead of going stale in a folder
+  nobody schedules.
 - **A warning is an error, and the SDK this repository builds with is stated.** `TreatWarningsAsErrors` is
   on for the four packages (`src/Directory.Build.props`) and repeated on the solution build in `ci.yml`,
   `publish.yml` and `codeql.yml`, so a warning added in `tests/`, `examples/` or `tools/` fails the run the

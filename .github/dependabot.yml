@@ -108,3 +108,16 @@ updates:
       codeql-action:
         patterns:
           - "github/codeql-action*"
+
+  # The independent validators are pinned by hand in docs/tools/validation-requirements.txt, and a pin that
+  # nobody watches goes stale quietly: seven of the twelve sat a release behind when the file was last read.
+  # Dependabot's pip ecosystem reads a requirements file whose name contains "requirements" and ends in
+  # .txt (dependabot-core: shared_file_fetcher.rb, requirements_file?), which is what this manifest is, so
+  # the pull request arrives on its own schedule. The header of that file still asks for the new version to
+  # be read before it is believed, so a bump is reviewed and the validators re-run; the pull request is the
+  # reminder, not the decision.
+  - package-ecosystem: "pip"
+    directory: "/docs/tools"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
