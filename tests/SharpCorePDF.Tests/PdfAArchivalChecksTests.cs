@@ -79,7 +79,7 @@ public sealed class PdfAArchivalChecksTests
         Assert.Null(AnnotationOf(output).Get("F"));
     }
 
-    /// <summary>The types the profile does not list — here a movie — are refused.</summary>
+    /// <summary>The types the profile does not list â€” here a movie â€” are refused.</summary>
     [Fact]
     public async Task Refuses_an_annotation_of_a_type_the_profile_does_not_permit()
     {
@@ -114,7 +114,9 @@ public sealed class PdfAArchivalChecksTests
     [Fact]
     public async Task Removes_the_action_of_a_widget()
     {
-        const string Widget = "/Subtype /Widget /FT /Btn /T (ok) /Rect [10 10 50 50] /F 4 /A << /S /URI /URI (https://example.org) >>";
+        // A text field's widget, not a button's: a button must state one appearance per state (6.3.3-3), which a
+        // single appearance stream is not, and this test is about the action the widget may not carry.
+        const string Widget = "/Subtype /Widget /FT /Tx /T (ok) /Rect [10 10 50 50] /F 4 /A << /S /URI /URI (https://example.org) >>";
 
         var (result, output) = await ConvertAsync(Annotated(Widget, catalogExtra: "/AcroForm << /Fields [5 0 R] >>"), PdfAProfile.PdfA2B);
 
@@ -730,6 +732,178 @@ public sealed class PdfAArchivalChecksTests
     }
 
     /// <summary>
+    /// A zero-size annotation is exempt from the appearance requirement (6.3.3-1): the corpus carries the shape
+    /// on a signature widget, which is a signature field with no visible rectangle and no appearance of its own.
+    /// </summary>
+    [Fact]
+    public async Task Converts_an_annotation_of_zero_size_that_states_no_appearance()
+    {
+        var (result, output) = await ConvertAsync(
+            Annotated("/Subtype /Square /Rect [0 0 0 0] /F 4", appearanceDictionary: null),
+            PdfAProfile.PdfA2B);
+
+        Assert.True(result.IsWritten, string.Join(" | ", result.UnsatisfiedRequirements));
+        Assert.NotEmpty(output);
+    }
+
+    /// <summary>
+    /// Part 1 states no rule that an annotation carries an appearance â€” ISO 19005-1 6.5.3 asks what a stated one
+    /// looks like â€” so a 1b document is not refused for the appearance it never had.
+    /// </summary>
+    [Fact]
+    public async Task Converts_a_part_one_annotation_that_states_no_appearance()
+    {
+        var (result, output) = await ConvertAsync(
+            Annotated("/Subtype /Square /Rect [10 10 50 50] /F 4", appearanceDictionary: null),
+            PdfAProfile.PdfA1B);
+
+        Assert.True(result.IsWritten, string.Join(" | ", result.UnsatisfiedRequirements));
+        Assert.NotEmpty(output);
+    }
+
+    /// <summary>An annotation that draws and states no appearance is still refused by the parts that require one.</summary>
+    [Fact]
+    public async Task Refuses_an_annotation_that_draws_without_an_appearance_for_part_two()
+    {
+        var (result, _) = await ConvertAsync(
+            Annotated("/Subtype /Square /Rect [10 10 50 50] /F 4", appearanceDictionary: null),
+            PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("appearance stream", StringComparison.Ordinal));
+    }
+
+    /// <summary>An appearance dictionary that holds an entry other than the normal appearance is refused (6.3.3-2).</summary>
+    [Fact]
+    public async Task Refuses_an_appearance_dictionary_that_holds_an_entry_other_than_the_normal_one()
+    {
+        var source = Annotated(
+            "/Subtype /Square /Rect [10 10 50 50] /F 4",
+            appearanceDictionary: "/AP << /N 6 0 R /D 6 0 R >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("other than /N", StringComparison.Ordinal));
+    }
+
+    /// <summary>A button's normal appearance is one entry per state, so a single stream is refused (6.3.3-3).</summary>
+    [Fact]
+    public async Task Refuses_a_button_whose_normal_appearance_is_one_stream()
+    {
+        var source = Annotated(
+            "/Subtype /Widget /FT /Btn /T (ok) /Rect [10 10 50 50] /F 4",
+            catalogExtra: "/AcroForm << /Fields [5 0 R] >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("one appearance per state", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Part 2's 6.2.9.1-1 forbids a form XObject with <c>/Subtype2 /PS</c>; part 1's corpus carries the shape as
+    /// a passing file, so the refusal is the parts' difference and not a rule of ISO 32000.
+    /// </summary>
+    [Fact]
+    public async Task Converts_a_part_one_form_that_states_the_postscript_subtype()
+    {
+        var source = Plain(
+            "/Fm0 Do",
+            pageExtra: "/Resources << /XObject << /Fm0 5 0 R >> >>",
+            extra: ("/Subtype /Form /BBox [0 0 10 10] /Resources << >> /Subtype2 /PS", "0 0 m"u8.ToArray()));
+
+        var (result, output) = await ConvertAsync(source, PdfAProfile.PdfA1B);
+
+        Assert.True(result.IsWritten, string.Join(" | ", result.UnsatisfiedRequirements));
+        Assert.NotEmpty(output);
+    }
+
+    /// <summary>
+    /// An action whose type the profile's clause does not list is refused, which is the shape the reference
+    /// validator tests: a whitelist, not the blacklist the clause text suggests.
+    /// </summary>
+    [Fact]
+    public async Task Refuses_an_action_the_profile_does_not_list()
+    {
+        var source = Plain("0 0 m 1 1 l S", catalogExtra: "/OpenAction << /S /NOP >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("does not permit", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// An additional-actions dictionary is refused on the page whatever actions it holds (ISO 19005-2 6.5.2-2).
+    /// </summary>
+    [Fact]
+    public async Task Refuses_a_page_that_carries_an_additional_actions_dictionary()
+    {
+        var source = Plain(
+            "0 0 m 1 1 l S",
+            pageExtra: "/AA << /O << /S /GoTo /D [3 0 R /Fit] >> >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("additional-actions dictionary", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A document that carries a signature is refused for a part whose digest must cover the whole file: a
+    /// rewrite changes the bytes the signature was made over, so the signature would no longer verify.
+    /// </summary>
+    [Fact]
+    public async Task Refuses_a_signed_document_for_a_part_whose_digest_must_cover_the_file()
+    {
+        var builder = new PdfBuilder();
+        var catalog = builder.Reserve();
+        var pages = builder.Reserve();
+
+        builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>");
+        builder.AddStream(string.Empty, "0 0 m 1 1 l S"u8.ToArray());
+        builder.Add("<< /FT /Sig /T (Signature1) /Rect [0 0 0 0] /V << /Type /Sig /ByteRange [0 0 0 0] /Contents <00> >> >>");
+        builder.Set(catalog, "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>");
+        builder.Set(pages, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        var (result, _) = await ConvertAsync(builder.Build(catalog), PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("digital signature", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A graphics state whose alpha is one to within a part in a million is opaque, which is the tolerance the
+    /// reference validator applies to part 1's 6.4-5 and 6.4-6; the corpus carries a passing file that states
+    /// 0.9999999.
+    /// </summary>
+    [Fact]
+    public async Task Converts_a_graphics_state_whose_alpha_is_one_to_the_millionth()
+    {
+        var source = Plain(
+            "/GS0 gs 10 10 50 50 re f",
+            pageExtra: "/Resources << /ExtGState << /GS0 << /Type /ExtGState /ca 0.9999999 /CA 0.9999999 >> >> >>");
+
+        var (result, output) = await ConvertAsync(source, PdfAProfile.PdfA1B);
+
+        Assert.True(result.IsWritten, string.Join(" | ", result.UnsatisfiedRequirements));
+        Assert.NotEmpty(output);
+    }
+
+    /// <summary>
     /// Builds a PDF 1.5 file whose page lives inside an object stream behind a cross-reference stream, so every
     /// number the page states is behind a filter and invisible to a scan of the file's bytes.
     /// </summary>
@@ -850,10 +1024,17 @@ public sealed class PdfAArchivalChecksTests
     }
 
     /// <summary>
-    /// Builds a one page document whose first annotation is object 5, with its form appearance as object 6. The
-    /// annotation carries an appearance stream, which the profile requires of every annotation but a link or a popup.
+    /// Builds a one page document whose first annotation is object 5, with its form appearance as object 6 when
+    /// it has one. Parts 2 to 4 require that appearance of every annotation that draws (6.3.3-1), with the
+    /// exceptions the clause states; part 1 states no such requirement.
     /// </summary>
-    private static byte[] Annotated(string annotation, string catalogExtra = "")
+    /// <param name="annotation">The entries of the annotation dictionary.</param>
+    /// <param name="catalogExtra">Extra entries for the catalog, such as a form.</param>
+    /// <param name="appearanceDictionary">The <c>/AP</c> entries of the annotation, or <see langword="null"/> for none.</param>
+    private static byte[] Annotated(
+        string annotation,
+        string catalogExtra = "",
+        string? appearanceDictionary = "/AP << /N 6 0 R >>")
     {
         var builder = new PdfBuilder();
         var catalog = builder.Reserve();
@@ -861,7 +1042,10 @@ public sealed class PdfAArchivalChecksTests
 
         builder.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Annots [5 0 R] >>");
         builder.AddStream(string.Empty, "0 0 m 1 1 l S"u8.ToArray());
-        builder.Add($"<< /Type /Annot {annotation} /AP << /N 6 0 R >> >>");
+        builder.Add(
+            appearanceDictionary is null
+                ? $"<< /Type /Annot {annotation} >>"
+                : $"<< /Type /Annot {annotation} {appearanceDictionary} >>");
 
         builder.AddStream("/Type /XObject /Subtype /Form /BBox [0 0 40 40] /Resources << >>", "0 0 m 1 1 l S"u8.ToArray());
 

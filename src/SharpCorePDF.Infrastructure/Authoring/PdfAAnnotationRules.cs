@@ -98,6 +98,79 @@ internal static class PdfAAnnotationRules
     public static bool IsWidget(PdfDictionary annotation) =>
         string.Equals(annotation.GetName("Subtype"), "Widget", StringComparison.Ordinal);
 
+    /// <summary>Determines whether a profile requires an annotation that draws to carry an appearance stream.</summary>
+    /// <param name="profile">The profile.</param>
+    /// <returns><see langword="true"/> for parts 2, 3 and 4, whose clause 6.3.3-1 states it.</returns>
+    /// <remarks>
+    /// Part 1 states no such requirement: ISO 19005-1 6.5.3 asks what a stated appearance must look like
+    /// (6.5.3-4, -6), not that one is stated at all. Refusing a part 1 document for the appearance it never
+    /// carried was a refusal of documents that conform.
+    /// </remarks>
+    public static bool RequiresAppearance(PdfAProfile profile) => profile != PdfAProfile.PdfA1B;
+
+    /// <summary>Determines whether an annotation is one the appearance requirement exempts by its own descriptor.</summary>
+    /// <param name="reader">The source document, to resolve the rectangle.</param>
+    /// <param name="annotation">The annotation dictionary.</param>
+    /// <param name="profile">The profile.</param>
+    /// <returns><see langword="true"/> when the clause's own exceptions apply.</returns>
+    /// <remarks>
+    /// 6.3.3-1 exempts a Popup, a Link and an annotation whose rectangle has no width or height in both
+    /// directions; part 4 adds Projection. The veraPDF corpus carries the zero-size case on a signature
+    /// widget — a signature field with no visible rectangle — which is a real document shape and was one of
+    /// the recorded over-refusals.
+    /// </remarks>
+    public static bool IsExemptFromAppearance(PdfFileReader reader, PdfDictionary annotation, PdfAProfile profile)
+    {
+        var subtype = annotation.GetName("Subtype");
+
+        if (string.Equals(subtype, "Popup", StringComparison.Ordinal)
+            || string.Equals(subtype, "Link", StringComparison.Ordinal)
+            || (profile == PdfAProfile.PdfA4 && string.Equals(subtype, "Projection", StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        return IsZeroSized(reader, annotation);
+    }
+
+    /// <summary>Reads whether a rectangle has no width and no height.</summary>
+    /// <param name="reader">The source document, to resolve the array and its numbers.</param>
+    /// <param name="annotation">The annotation dictionary.</param>
+    /// <returns><see langword="true"/> when the rectangle states the same value on both edges of both axes.</returns>
+    private static bool IsZeroSized(PdfFileReader reader, PdfDictionary annotation)
+    {
+        if (reader.ResolveArray(annotation.Get("Rect")) is not { Items.Count: 4 } rectangle)
+        {
+            return false;
+        }
+
+        var edges = new double[4];
+
+        for (var index = 0; index < edges.Length; index++)
+        {
+            switch (reader.Resolve(rectangle.Items[index]))
+            {
+                case PdfInteger integer:
+                    edges[index] = integer.Value;
+                    break;
+
+                case PdfReal real:
+                    edges[index] = real.Value;
+                    break;
+
+                default:
+                    return false;
+            }
+        }
+
+        // A rectangle whose edges differ by less than a nano-unit is zero sized for any reader; the tolerance
+        // is stated rather than an exact comparison, which the analyzers refuse on floating point.
+        return Math.Abs(edges[2] - edges[0]) < ZeroSizeTolerance && Math.Abs(edges[3] - edges[1]) < ZeroSizeTolerance;
+    }
+
+    /// <summary>The width or height below which a rectangle counts as zero sized.</summary>
+    private const double ZeroSizeTolerance = 1e-9;
+
     /// <summary>Rewrites the copy of an annotation so that it states what the profile requires.</summary>
     /// <param name="body">The copy of the annotation dictionary, or any other object, which is returned as it is.</param>
     /// <param name="profile">The profile.</param>

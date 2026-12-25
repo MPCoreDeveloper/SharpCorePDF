@@ -8,14 +8,44 @@ namespace SharpCorePDF.Infrastructure.Authoring;
 /// <summary>Checks the syntax bounds ISO 19005-2 adds to ISO 32000 (6.1.6 and 6.1.13).</summary>
 internal static class PdfASyntaxChecks
 {
-    private const int MaxStringBytes = 32767;
     private const int MaxNameBytes = 127;
-    private const double MaxReal = 3.403e38;
     private const double MinNonZeroReal = 1.175e-38;
 
-    /// <summary>The sentence a content stream's out-of-bounds number is reported with.</summary>
-    internal const string ContentNumberMessage =
-        "states a number outside the bounds ISO 19005-2 6.1.13 sets for PDF numbers: integers in the signed 32-bit range, and reals between 1.175 x 10^-38 and 3.403 x 10^38";
+    /// <summary>The numeric and string bounds one profile states.</summary>
+    /// <param name="StringBytes">The longest string the profile allows, in bytes.</param>
+    /// <param name="MaxReal">The largest magnitude a real may state.</param>
+    /// <param name="BoundsRealFloor">Whether a non-zero real closer to zero than 1.175e-38 is forbidden.</param>
+    /// <param name="ChecksHexDigits">Whether a hexadecimal string with an odd digit count or a non-hex character is forbidden.</param>
+    /// <param name="Clause">The clause the numeric bounds come from, for the sentence a reader sees.</param>
+    /// <remarks>
+    /// The parts do not agree on these numbers, and applying one part's to another is an over-refusal and an
+    /// under-refusal at once. ISO 19005-1 6.1.12 fixes reals at ±32767 and strings at 65535 bytes; ISO 19005-2
+    /// 6.1.13 fixes reals at ±3.403 x 10^38 and strings at 32767 bytes, and adds the floor on a non-zero real.
+    /// Both parts forbid an odd hexadecimal string (part 1's 6.1.6-1 and part 2's 6.1.6-1). The veraPDF corpus
+    /// carries both directions: a part 1 document with a 32768-byte string conforms and used to be refused, and a
+    /// part 1 document with a real above 32767 was written and rejected by the validator.
+    /// </remarks>
+    private readonly record struct Limits(
+        int StringBytes,
+        double MaxReal,
+        bool BoundsRealFloor,
+        bool ChecksHexDigits,
+        string Clause)
+    {
+        /// <summary>Gets the bounds one profile states.</summary>
+        /// <param name="profile">The profile.</param>
+        /// <returns>The bounds.</returns>
+        public static Limits For(PdfAProfile profile) => profile == PdfAProfile.PdfA1B
+            ? new(65535, 32767d, false, true, "ISO 19005-1 6.1.12")
+            : new(32767, 3.403e38, true, true, "ISO 19005-2 6.1.13");
+    }
+
+    /// <summary>States the bounds a content stream's number is reported against.</summary>
+    /// <param name="profile">The profile the number was judged by.</param>
+    /// <returns>The sentence the refusal is reported with, without the subject it starts with.</returns>
+    internal static string ContentNumberMessage(PdfAProfile profile) => profile == PdfAProfile.PdfA1B
+        ? "states a number outside the bounds ISO 19005-1 6.1.12 sets for PDF numbers: integers in the signed 32-bit range and reals between -32767 and 32767"
+        : "states a number outside the bounds ISO 19005-2 6.1.13 sets for PDF numbers: integers in the signed 32-bit range, and reals between 1.175 x 10^-38 and 3.403 x 10^38";
 
     /// <summary>Checks the raw PDF syntax bounds and page boundaries of a document.</summary>
     /// <param name="reader">The source document.</param>
@@ -25,9 +55,10 @@ internal static class PdfASyntaxChecks
     {
         if (profile != PdfAProfile.PdfA4)
         {
+            var limits = Limits.For(profile);
             var issues = new SortedSet<string>(StringComparer.Ordinal);
-            Scan(reader.Data, issues);
-            ScanObjectStreams(reader, issues);
+            Scan(reader.Data, issues, limits);
+            ScanObjectStreams(reader, issues, limits);
 
             foreach (var issue in issues)
             {
@@ -51,7 +82,8 @@ internal static class PdfASyntaxChecks
     /// </remarks>
     /// <param name="reader">The source document.</param>
     /// <param name="issues">The set that receives what the scan finds.</param>
-    private static void ScanObjectStreams(PdfFileReader reader, SortedSet<string> issues)
+    /// <param name="limits">The bounds the profile states.</param>
+    private static void ScanObjectStreams(PdfFileReader reader, SortedSet<string> issues, Limits limits)
     {
         var containers = new SortedSet<long>();
 
@@ -83,26 +115,36 @@ internal static class PdfASyntaxChecks
                 continue;
             }
 
-            Scan(decoded, issues);
+            Scan(decoded, issues, limits);
         }
     }
 
-    /// <summary>Reports whether one number a content stream states is outside the bounds ISO 19005-2 6.1.13 sets.</summary>
+    /// <summary>Reports whether one number a content stream states is outside the bounds the profile sets.</summary>
     /// <param name="value">The number, as the content scanner read it.</param>
+    /// <param name="profile">The profile the number is judged by.</param>
     /// <returns><see langword="true"/> when the number is outside the bounds.</returns>
     /// <remarks>
-    /// The content scanner reads every operand as a double, so the form of its token is gone and the two bounds
-    /// collapse into one: a magnitude above the signed 32-bit range is reported whether the token stated an
-    /// integer or a real, because a real that large is not a number a page states and the integer bound is the
-    /// tighter of the two.
+    /// The content scanner reads every operand as a double, so the form of its token is gone: a magnitude above
+    /// the signed 32-bit range fails whichever token stated it, and part 1's stricter real bound of ±32767 is
+    /// applied to a value that carries a fraction. An integral value above 32767 is an integer part 1 permits,
+    /// which is why the fraction is what tells the two apart here.
     /// </remarks>
-    internal static bool IsOutsideNumberBounds(double value) =>
-        double.IsNaN(value)
-        || double.IsInfinity(value)
-        || Math.Abs(value) > int.MaxValue
-        || (value != 0d && Math.Abs(value) < MinNonZeroReal);
+    internal static bool IsOutsideNumberBounds(double value, PdfAProfile profile)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value) || Math.Abs(value) > int.MaxValue)
+        {
+            return true;
+        }
 
-    private static void Scan(byte[] data, SortedSet<string> issues)
+        if (profile == PdfAProfile.PdfA1B)
+        {
+            return Math.Abs(value) > 32767d && Math.Abs(value - Math.Truncate(value)) > 0d;
+        }
+
+        return value != 0d && Math.Abs(value) < MinNonZeroReal;
+    }
+
+    private static void Scan(byte[] data, SortedSet<string> issues, Limits limits)
     {
         var index = 0;
 
@@ -128,7 +170,7 @@ internal static class PdfASyntaxChecks
 
             if (value == '(')
             {
-                ScanLiteralString(data, ref index, issues);
+                ScanLiteralString(data, ref index, issues, limits);
                 continue;
             }
 
@@ -140,7 +182,7 @@ internal static class PdfASyntaxChecks
                     continue;
                 }
 
-                ScanHexString(data, ref index, issues);
+                ScanHexString(data, ref index, issues, limits);
                 continue;
             }
 
@@ -152,13 +194,13 @@ internal static class PdfASyntaxChecks
 
             if (value == '/')
             {
-                ScanName(data, ref index, issues);
+                ScanName(data, ref index, issues, limits);
                 continue;
             }
 
             if (value is (byte)'+' or (byte)'-' or (byte)'.' or >= (byte)'0' and <= (byte)'9')
             {
-                ScanNumber(data, ref index, issues);
+                ScanNumber(data, ref index, issues, limits);
                 continue;
             }
 
@@ -174,7 +216,7 @@ internal static class PdfASyntaxChecks
         }
     }
 
-    private static void ScanLiteralString(byte[] data, ref int index, SortedSet<string> issues)
+    private static void ScanLiteralString(byte[] data, ref int index, SortedSet<string> issues, Limits limits)
     {
         index++;
         var depth = 1;
@@ -232,14 +274,19 @@ internal static class PdfASyntaxChecks
             bytes++;
         }
 
-        if (bytes > MaxStringBytes)
+        if (bytes > limits.StringBytes)
         {
-            issues.Add(
-                "the PDF contains a string longer than 32767 bytes, which ISO 19005-2 6.1.13 forbids.");
+            issues.Add(StringLengthMessage(limits));
         }
     }
 
-    private static void ScanHexString(byte[] data, ref int index, SortedSet<string> issues)
+    /// <summary>States the string-length requirement of one profile.</summary>
+    /// <param name="limits">The bounds the profile states.</param>
+    /// <returns>The sentence the refusal is reported with.</returns>
+    private static string StringLengthMessage(Limits limits) =>
+        $"the PDF contains a string longer than {limits.StringBytes} bytes, which {limits.Clause} forbids.";
+
+    private static void ScanHexString(byte[] data, ref int index, SortedSet<string> issues, Limits limits)
     {
         index++;
         var digits = 0;
@@ -269,25 +316,25 @@ internal static class PdfASyntaxChecks
             index++;
         }
 
-        if (invalid)
+        if (limits.ChecksHexDigits && invalid)
         {
             issues.Add(
                 "the PDF contains a hexadecimal string with a character that is not a hexadecimal digit, which ISO 19005-2 6.1.6 forbids.");
         }
-        else if ((digits & 1) != 0)
+        else if (limits.ChecksHexDigits && (digits & 1) != 0)
         {
             issues.Add(
                 "the PDF contains a hexadecimal string with an odd number of digits, which ISO 19005-2 6.1.6 forbids.");
         }
 
-        if ((digits + 1) / 2 > MaxStringBytes)
+        if ((digits + 1) / 2 > limits.StringBytes)
         {
             issues.Add(
-                "the PDF contains a hexadecimal string longer than 32767 bytes, which ISO 19005-2 6.1.13 forbids.");
+                $"the PDF contains a hexadecimal string longer than {limits.StringBytes} bytes, which {limits.Clause} forbids.");
         }
     }
 
-    private static void ScanName(byte[] data, ref int index, SortedSet<string> issues)
+    private static void ScanName(byte[] data, ref int index, SortedSet<string> issues, Limits limits)
     {
         index++;
         var bytes = 0;
@@ -310,11 +357,11 @@ internal static class PdfASyntaxChecks
         if (bytes > MaxNameBytes)
         {
             issues.Add(
-                "the PDF contains a name longer than 127 bytes, which ISO 19005-2 6.1.13 forbids.");
+                $"the PDF contains a name longer than 127 bytes, which {limits.Clause} forbids.");
         }
     }
 
-    private static void ScanNumber(byte[] data, ref int index, SortedSet<string> issues)
+    private static void ScanNumber(byte[] data, ref int index, SortedSet<string> issues, Limits limits)
     {
         var start = index;
 
@@ -331,7 +378,7 @@ internal static class PdfASyntaxChecks
                 && (integer > int.MaxValue || integer < int.MinValue))
             {
                 issues.Add(
-                    "the PDF contains an integer outside the signed 32-bit range, which ISO 19005-2 6.1.13 forbids.");
+                    $"the PDF contains an integer outside the signed 32-bit range, which {limits.Clause} forbids.");
             }
 
             return;
@@ -339,15 +386,15 @@ internal static class PdfASyntaxChecks
 
         if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var real))
         {
-            if (double.IsInfinity(real) || Math.Abs(real) > MaxReal)
+            if (double.IsInfinity(real) || Math.Abs(real) > limits.MaxReal)
             {
                 issues.Add(
-                    "the PDF contains a real number outside +/-3.403 x 10^38, which ISO 19005-2 6.1.13 forbids.");
+                    $"the PDF contains a real number outside +/-{limits.MaxReal.ToString("G", CultureInfo.InvariantCulture)}, which {limits.Clause} forbids.");
             }
-            else if (real != 0 && Math.Abs(real) < MinNonZeroReal)
+            else if (limits.BoundsRealFloor && real != 0 && Math.Abs(real) < MinNonZeroReal)
             {
                 issues.Add(
-                    "the PDF contains a non-zero real number closer to zero than 1.175 x 10^-38, which ISO 19005-2 6.1.13 forbids.");
+                    $"the PDF contains a non-zero real number closer to zero than 1.175 x 10^-38, which {limits.Clause} forbids.");
             }
         }
     }

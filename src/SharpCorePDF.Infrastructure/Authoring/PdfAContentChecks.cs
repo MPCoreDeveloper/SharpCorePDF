@@ -128,12 +128,12 @@ internal static class PdfAContentChecks
 
         foreach (var entry in reader.ResolveDictionary(resources.Get("XObject"))?.Entries ?? [])
         {
-            CheckForm(reader, entry.Value, $"the object '{entry.Key}' of {where}", profile, intentComponents, unsatisfied, visited, depth + 1, colourChecks);
+            CheckForm(reader, entry.Value, $"the object '{entry.Key}' of {where}", profile, intentComponents, unsatisfied, visited, depth + 1, colourChecks, resources);
         }
 
         foreach (var entry in reader.ResolveDictionary(resources.Get("Pattern"))?.Entries ?? [])
         {
-            CheckForm(reader, entry.Value, $"the pattern '{entry.Key}' of {where}", profile, intentComponents, unsatisfied, visited, depth + 1, colourChecks);
+            CheckForm(reader, entry.Value, $"the pattern '{entry.Key}' of {where}", profile, intentComponents, unsatisfied, visited, depth + 1, colourChecks, resources);
         }
 
         foreach (var entry in reader.ResolveDictionary(resources.Get("Shading"))?.Entries ?? [])
@@ -163,7 +163,8 @@ internal static class PdfAContentChecks
         List<string> unsatisfied,
         HashSet<long> visited,
         int depth,
-        PdfAColorSpaceChecks colourChecks)
+        PdfAColorSpaceChecks colourChecks,
+        PdfDictionary? inheritedResources = null)
     {
         if (depth > MaxDepth || reader.Resolve(value) is not PdfStream stream)
         {
@@ -176,7 +177,12 @@ internal static class PdfAContentChecks
         }
 
         var dictionary = stream.Dictionary;
-        var resources = reader.ResolveDictionary(dictionary.Get("Resources"));
+
+        // A form XObject or an image states no /Resources of its own; ISO 32000-1 makes the resources of the
+        // page that paints it the ones that apply, and the colour-keyed defaults among them (/DefaultCMYK and
+        // friends) are what a device space is allowed by. The corpus carries the case: an image in DeviceCMYK
+        // under an RGB output intent with /DefaultCMYK in the page's resources, which conforms.
+        var resources = reader.ResolveDictionary(dictionary.Get("Resources")) ?? inheritedResources;
 
         if (string.Equals(dictionary.GetName("Subtype"), "Image", StringComparison.Ordinal))
         {
@@ -248,14 +254,14 @@ internal static class PdfAContentChecks
             // Every operand of a defined operator is a number the stream states, and the bounds apply to it
             // however the stream is stored: content inside a compressed stream never reaches a scan of the
             // file's bytes.
-            outOfBounds |= operation.Numbers.Any(PdfASyntaxChecks.IsOutsideNumberBounds);
+            outOfBounds |= operation.Numbers.Any(number => PdfASyntaxChecks.IsOutsideNumberBounds(number, profile));
 
             switch (name)
             {
                 case "q":
                     nesting++;
 
-                    if (nesting > 28 && profile is PdfAProfile.PdfA2B or PdfAProfile.PdfA2U or PdfAProfile.PdfA3B)
+                    if (nesting > 28 && profile is PdfAProfile.PdfA1B or PdfAProfile.PdfA2B or PdfAProfile.PdfA2U or PdfAProfile.PdfA3B)
                     {
                         tooDeep = true;
                     }
@@ -307,7 +313,7 @@ internal static class PdfAContentChecks
 
         if (outOfBounds)
         {
-            unsatisfied.Add($"{where} {PdfASyntaxChecks.ContentNumberMessage}.");
+            unsatisfied.Add($"{where} {PdfASyntaxChecks.ContentNumberMessage(profile)}.");
         }
 
         foreach (var undefinedOperator in undefined)
@@ -399,13 +405,13 @@ internal static class PdfAContentChecks
                         continue;
                     }
 
-                    numbersOutOfBounds |= operation.Numbers.Any(PdfASyntaxChecks.IsOutsideNumberBounds);
+                    numbersOutOfBounds |= operation.Numbers.Any(number => PdfASyntaxChecks.IsOutsideNumberBounds(number, profile));
                 }
 
                 if (numbersOutOfBounds)
                 {
                     unsatisfied.Add(
-                        $"the Type3 glyph procedure '{procedure.Key}' of font '{entry.Key}' used by {where} {PdfASyntaxChecks.ContentNumberMessage}.");
+                        $"the Type3 glyph procedure '{procedure.Key}' of font '{entry.Key}' used by {where} {PdfASyntaxChecks.ContentNumberMessage(profile)}.");
                 }
             }
         }

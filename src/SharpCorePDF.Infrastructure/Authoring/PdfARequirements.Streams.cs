@@ -86,18 +86,20 @@ internal static partial class PdfARequirements
             CheckImageDictionary(dictionary, where, profileName, unsatisfied);
         }
 
-        if (string.Equals(subtype, "Form", StringComparison.Ordinal))
+        if (string.Equals(subtype, "Form", StringComparison.Ordinal) && dictionary.Get("OPI") is not null)
         {
-            if (dictionary.Get("OPI") is not null)
-            {
-                unsatisfied.Add($"'{where}' is a form XObject with an /OPI entry, which {profileName} forbids.");
-            }
+            unsatisfied.Add($"'{where}' is a form XObject with an /OPI entry, which {profileName} forbids.");
+        }
 
-            if (string.Equals(dictionary.GetName("Subtype2"), "PS", StringComparison.Ordinal)
-                || dictionary.Get("PS") is not null)
-            {
-                unsatisfied.Add($"'{where}' is a PostScript form XObject, which {profileName} forbids.");
-            }
+        // Part 2's 6.2.9.1-1 forbids a form XObject that states /Subtype2 /PS or /PS; part 1 has no such rule,
+        // and its corpus carries the shape as a passing file (6-2-5-t02-pass-a). Refusing it for every part
+        // refused a part 1 document that conforms, and allowing it for part 2 wrote one that does not.
+        if (string.Equals(subtype, "Form", StringComparison.Ordinal)
+            && profile != PdfAProfile.PdfA1B
+            && (string.Equals(dictionary.GetName("Subtype2"), "PS", StringComparison.Ordinal)
+                || dictionary.Get("PS") is not null))
+        {
+            unsatisfied.Add($"'{where}' is a PostScript form XObject, which {profileName} forbids.");
         }
 
         if (dictionary.Get("F") is not null)

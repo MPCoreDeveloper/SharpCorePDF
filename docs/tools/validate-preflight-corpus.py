@@ -1,8 +1,8 @@
 """Measures the library's PDF/A conversion against the veraPDF test corpus, with veraPDF as the judge.
 
 Run with:  python docs/tools/validate-preflight-corpus.py --corpus <veraPDF-corpus> --probe <SharpCorePDF.Validation.dll>
-               [--verapdf <launcher>] [--profiles 1b,2b,2u,3b,4] [--limit N] [--report <file.json>]
-               [--max-false-success N] [--work <dir>]
+               [--verapdf <launcher>] [--profiles 1b,2b,2u,3b,4] [--limit N] [--match REGEX]
+               [--judge-batch N] [--report <file.json>] [--max-false-success N] [--work <dir>]
 
 The corpus (https://github.com/veraPDF/veraPDF-corpus) holds, per profile, small documents that each pass or
 fail one clause of ISO 19005, and says which in the file name (`-pass-` or `-fail-`). The library is not a
@@ -26,9 +26,11 @@ first run establishes the baseline the gate is then set from. Faults and crashes
 import argparse
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 FOLDERS = {"1b": "PDF_A-1b", "2b": "PDF_A-2b", "2u": "PDF_A-2u", "3b": "PDF_A-3b", "4": "PDF_A-4"}
@@ -65,6 +67,28 @@ def judge(validate_pdfa, launcher: str, path: Path, profile: str) -> bool:
     return validate_pdfa.is_compliant("xml", code, output)
 
 
+def judge_many(validate_pdfa, launcher: str, paths: list[Path], profile: str) -> list[bool]:
+    """Judges several files with one veraPDF process and returns one verdict per path, in order.
+
+    veraPDF starts a JVM per invocation and validates the files it is given in one run, so a batch costs a
+    fraction of what one process per file costs: the preflight measurement over 2,074 files spends most of
+    its time in JVM startups. The verdict of a file does not depend on what else is in the batch, and a
+    batch whose report cannot be matched back to the paths it was given falls back to one process per file,
+    so the answer is the one the single-file call gives.
+    """
+    if len(paths) == 1:
+        return [judge(validate_pdfa, launcher, paths[0], profile)]
+
+    code, output, _ = validate_pdfa.run(
+        launcher, ["--format", "xml", "--flavour", profile, *[str(path) for path in paths]])
+    reports = [job.find("./validationReport") for job in ET.fromstring(output).findall("./jobs/job")] if output else []
+
+    if len(reports) != len(paths):
+        return [judge(validate_pdfa, launcher, path, profile) for path in paths]
+
+    return [report is not None and report.get("isCompliant") == "true" for report in reports]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--corpus", type=Path, required=True)
@@ -72,6 +96,17 @@ def main() -> None:
     parser.add_argument("--verapdf")
     parser.add_argument("--profiles", default="1b,2b,2u,3b,4")
     parser.add_argument("--limit", type=int, default=0, help="at most this many files per profile, 0 for all")
+    parser.add_argument(
+        "--match",
+        default="",
+        help="only the files whose path inside the profile folder matches this regular expression",
+    )
+    parser.add_argument(
+        "--judge-batch",
+        type=int,
+        default=25,
+        help="how many written files one veraPDF process judges (default: 25, one process per file with 1)",
+    )
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--max-false-success", type=int, default=-1)
     parser.add_argument("--report", type=Path)
@@ -95,39 +130,61 @@ def main() -> None:
         folder = options.corpus / FOLDERS[profile]
         files = sorted(path for path in folder.rglob("*.pdf") if "-pass-" in path.name or "-fail-" in path.name)
 
+        if options.match:
+            pattern = re.compile(options.match)
+            files = [path for path in files if pattern.search(str(path.relative_to(folder)))]
+
         if options.limit:
             files = files[: options.limit]
 
         tally = totals.setdefault(profile, {})
+        pending: list[tuple[dict, Path]] = []
 
         for index, source in enumerate(files):
             expected = "pass" if "-pass-" in source.name else "fail"
             destination = work / f"{profile}-{index:05d}.pdf"
             outcome, archival = convert(options.probe, source, profile, destination, options.timeout)
-
-            if outcome in ("fault", "crash", "timeout"):
-                verdict = outcome
-                broken += 1
-            elif outcome == "refused-input" or not archival.get("written"):
-                verdict = "over-refusal" if expected == "pass" else "refused"
-            elif launcher is None:
-                verdict = "written (not judged)"
-            else:
-                verdict = "conforms" if judge(validate_pdfa, launcher, destination, profile) else "false success"
-
-            tally[verdict] = tally.get(verdict, 0) + 1
-            results.append({
+            record = {
                 "profile": profile,
                 "file": str(source.relative_to(options.corpus)),
                 "expected": expected,
-                "verdict": verdict,
+                "verdict": None,
                 "unsatisfied": archival.get("unsatisfied", []),
-            })
+            }
+            results.append(record)
 
-            if verdict in ("false success", "fault", "crash", "timeout"):
-                print(f"{verdict:14} {profile:3} {source.relative_to(options.corpus)}")
+            if outcome in ("fault", "crash", "timeout"):
+                record["verdict"] = outcome
+                broken += 1
+                print(f"{outcome:14} {profile:3} {record['file']}")
+                continue
 
-            destination.unlink(missing_ok=True)
+            if outcome == "refused-input" or not archival.get("written"):
+                record["verdict"] = "over-refusal" if expected == "pass" else "refused"
+                continue
+
+            if launcher is None:
+                record["verdict"] = "written (not judged)"
+                destination.unlink(missing_ok=True)
+                continue
+
+            pending.append((record, destination))
+
+        # Judged in batches: one veraPDF process per --judge-batch files instead of one per file.
+        for start in range(0, len(pending), options.judge_batch):
+            chunk = pending[start:start + options.judge_batch]
+            verdicts = judge_many(validate_pdfa, launcher, [path for _, path in chunk], profile)
+
+            for (record, destination), compliant in zip(chunk, verdicts):
+                record["verdict"] = "conforms" if compliant else "false success"
+
+                if not compliant:
+                    print(f"{'false success':14} {profile:3} {record['file']}")
+
+                destination.unlink(missing_ok=True)
+
+        for record in (record for record in results if record["profile"] == profile):
+            tally[record["verdict"]] = tally.get(record["verdict"], 0) + 1
 
     print()
     for profile, tally in totals.items():

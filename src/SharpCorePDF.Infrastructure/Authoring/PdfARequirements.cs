@@ -50,11 +50,49 @@ internal static partial class PdfARequirements
         "NextPage", "PrevPage", "FirstPage", "LastPage",
     };
 
+    /// <summary>The action types part 1 permits, as its clause 6.6.1-1 states them.</summary>
+    private static readonly HashSet<string> Part1Actions = new(StringComparer.Ordinal)
+    {
+        "GoTo", "GoToR", "Thread", "URI", "Named", "SubmitForm",
+    };
+
+    /// <summary>The action types parts 2 and 3 permit, as their clause 6.5.1-1 states them: part 1's list plus GoToE.</summary>
+    private static readonly HashSet<string> Part2And3Actions = new(StringComparer.Ordinal)
+    {
+        "GoTo", "GoToR", "GoToE", "Thread", "URI", "Named", "SubmitForm",
+    };
+
+    /// <summary>The action types part 4 permits, as its clause 6.6.1-1 states them.</summary>
+    private static readonly HashSet<string> Part4Actions = new(StringComparer.Ordinal)
+    {
+        "GoTo", "GoToR", "GoToE", "Thread", "URI", "Named", "SubmitForm", "JavaScript", "RichMediaExecute",
+        "GoToDp",
+    };
+
+    /// <summary>Determines whether a profile permits an action type.</summary>
+    /// <param name="profile">The profile.</param>
+    /// <param name="kind">The <c>/S</c> of the action.</param>
+    /// <returns><see langword="true"/> when the profile's clause lists the type.</returns>
+    /// <remarks>
+    /// The reference validator states the rule as a whitelist rather than as the blacklist the clause text
+    /// suggests: an action whose type is none of the listed ones fails the profile even though no forbidden list
+    /// names it. The corpus carries the case as <c>/NOP</c>, which is not an action ISO 32000 defines at all.
+    /// </remarks>
+    public static bool PermitsAction(PdfAProfile profile, string kind) => profile switch
+    {
+        PdfAProfile.PdfA1B => Part1Actions.Contains(kind),
+        PdfAProfile.PdfA4 => Part4Actions.Contains(kind),
+        _ => Part2And3Actions.Contains(kind),
+    };
+
     /// <summary>The longest chain of <c>/Next</c> actions the analysis follows.</summary>
     private const int MaxActionChain = 64;
 
     /// <summary>The deepest chain of form XObjects the analysis follows.</summary>
     private const int MaxFormDepth = 32;
+
+    /// <summary>The distance from 1.0 within which an alpha counts as opaque, as the reference validator applies it.</summary>
+    private const double AlphaTolerance = 1e-6;
 
     /// <summary>Analyses a document for a profile.</summary>
     /// <param name="reader">The source document.</param>
@@ -74,6 +112,17 @@ internal static partial class PdfARequirements
         var catalog = reader.Catalog;
 
         CheckCatalog(reader, catalog, profile, unsatisfied, removable);
+
+        if (profile != PdfAProfile.PdfA1B
+            && reader.ResolveDictionary(catalog?.Get("AcroForm")) is { } acroForm
+            && HasSignature(reader, acroForm.Get("Fields"), depth: 0, visited: []))
+        {
+            // ISO 19005-2 6.4.3-1 requires a signature's digest to be computed over the entire file. A rewrite
+            // changes those bytes, so a signed document cannot be written for the part without leaving a
+            // signature that no longer verifies; the caller decides whether the signature or the profile wins.
+            unsatisfied.Add(
+                $"the document carries a digital signature, and {PdfAProfileRules.Name(profile)} requires its digest to cover the whole file: the rewrite changes the bytes the signature was made over, so the signature would no longer verify.");
+        }
         CheckPages(reader, profile, fonts, filterProblems, unsatisfied, removable, repairable);
         PdfAContentChecks.Check(reader, profile, outputIntentComponents, unsatisfied);
         PdfASyntaxChecks.Check(reader, profile, unsatisfied);
@@ -154,12 +203,13 @@ internal static partial class PdfARequirements
 
         CheckOutlineActions(reader, reader.ResolveDictionary(catalog.Get("Outlines")), profile, unsatisfied);
 
-        CheckActionDictionary(
-            reader,
-            reader.ResolveDictionary(catalog.Get("AA")),
-            "the catalog",
-            profile,
-            unsatisfied);
+        if (catalog.Get("AA") is not null)
+        {
+            // Whatever actions it holds: ISO 19005-1 6.6.2-1 and ISO 19005-2 6.5.2-1 forbid the entry itself, so
+            // an additional-actions dictionary whose actions are all permitted still fails the profile.
+            unsatisfied.Add(
+                $"the catalog carries an additional-actions dictionary (/AA), which {PdfAProfileRules.Name(profile)} forbids.");
+        }
 
         var form = reader.ResolveDictionary(catalog.Get("AcroForm"));
 
@@ -283,7 +333,12 @@ internal static partial class PdfARequirements
 
             CheckResources(reader, resources, where, profile, fonts, filterProblems, unsatisfied, visited, depth: 0);
 
-            CheckActionDictionary(reader, reader.ResolveDictionary(page.Dictionary.Get("AA")), where, profile, unsatisfied);
+            if (page.Dictionary.Get("AA") is not null)
+            {
+                // The entry is forbidden whatever actions it holds (ISO 19005-1 6.6.2-2, ISO 19005-2 6.5.2-2).
+                unsatisfied.Add(
+                    $"{where} carries an additional-actions dictionary (/AA), which {PdfAProfileRules.Name(profile)} forbids.");
+            }
 
             if (PdfAProfileRules.ForbidsTransparency(profile))
             {
@@ -454,15 +509,54 @@ internal static partial class PdfARequirements
         return PdfFontDescriptorLookup.Find(reader, font)?.Get("CIDSet") is null;
     }
 
+    /// <summary>Finds a signature the document has already been signed with.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="value">The list of fields, or a field's kids.</param>
+    /// <param name="depth">The depth of the walk.</param>
+    /// <param name="visited">The fields already visited.</param>
+    /// <returns><see langword="true"/> when a signature field carries a value.</returns>
+    private static bool HasSignature(PdfFileReader reader, PdfObject? value, int depth, HashSet<PdfDictionary> visited)
+    {
+        if (depth > MaxFormDepth || reader.ResolveArray(value) is not { } fields)
+        {
+            return false;
+        }
+
+        foreach (var item in fields.Items)
+        {
+            if (reader.ResolveDictionary(item) is not { } field || !visited.Add(field))
+            {
+                continue;
+            }
+
+            if (string.Equals(field.GetName("FT"), "Sig", StringComparison.Ordinal) && field.Get("V") is not null)
+            {
+                return true;
+            }
+
+            if (HasSignature(reader, field.Get("Kids"), depth + 1, visited))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Determines whether a graphics state fades or blends.</summary>
     /// <param name="reader">The source document.</param>
     /// <param name="state">The graphics state dictionary.</param>
     /// <returns><see langword="true"/> when the state uses transparency.</returns>
+    /// <remarks>
+    /// An alpha counts as opaque within one part in a million, which is the tolerance the reference validator
+    /// applies to part 1's 6.4-5 and 6.4-6 (<c>CA - 1.0 &lt; 0.000001</c>): the corpus carries a passing file
+    /// whose graphics state states 0.9999999, and an exact comparison refused it.
+    /// </remarks>
     private static bool UsesTransparency(PdfFileReader reader, PdfDictionary state)
     {
         foreach (var key in (string[])["ca", "CA"])
         {
-            if (ReadNumber(reader.Resolve(state.Get(key))) is { } alpha && alpha < 1)
+            if (ReadNumber(reader.Resolve(state.Get(key))) is { } alpha && alpha < 1 - AlphaTolerance)
             {
                 return true;
             }

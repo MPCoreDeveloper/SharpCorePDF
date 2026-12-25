@@ -26,8 +26,30 @@ version that was published on 2026-12-11.
 
 ## [Unreleased]
 
-### Added
+### Fixed
 
+- **The PDF/A preflight refuses what the reference validator refuses, and stops refusing documents that
+  conform.** Measured with veraPDF 1.30.4 over the pinned corpus (`bb75f4f`, 2,074 files, five profiles) on
+  2026-12-25: false successes 148 → **139** (1b 23, 2b 47, 2u 8, 3b 0, 4 61) and over-refusals 32 → **18**
+  (1b 4, 2b 3, 2u 0, 3b 0, 4 11), with no fault, crash or timeout. The `--max-false-success` ratchet in
+  `robustness.yml` is 139; `docs/validation.md` records the table and the list of clauses that remain.
+  - **Refusals added**, six rules the analysis did not test: a document that carries a **digital signature**
+    (ISO 19005-2 6.4.3-1 requires the digest to cover the whole file, and a rewrite changes those bytes); an
+    **action type the part does not list** (the rule is a whitelist — the corpus carries `/NOP`); an
+    **additional-actions dictionary** on the catalog or a page (6.5.2-1/-2); an **appearance dictionary with a
+    `/D` or `/R` entry** (6.3.3-2); a **button whose normal appearance is one stream** (6.3.3-3); and the 6.1.13
+    bounds of object streams and content streams.
+  - **Refusals removed**, each read against the rule text and the corpus file that passes: part 1 states no
+    appearance requirement (6.5.3), and part 2's 6.3.3-1 exempts a zero-size rectangle, a Popup, a Link and —
+    part 4 — a Projection; **part 1's implementation limits are its own** (reals ±32767, strings 65535 bytes, no
+    floor on a non-zero real); an alpha within one part in a million of 1 is opaque (part 1's 6.4-5/-6); a part 1
+    CIDFontType2 may omit `/CIDToGIDMap`; `/Subtype2 /PS` on a form is a part 2 rule (6.2.9.1-1); and an image or
+    form without `/Resources` is painted under the page's, so a `/DefaultCMYK` that the page's resources state
+    counts.
+  - `docs/tools/validate-preflight-corpus.py` grows `--judge-batch` (one veraPDF process per 25 files) and
+    `--match` (a path filter), which is what makes the 2,074-file measurement take minutes instead of hours; the
+    verdict of a file does not depend on what else is in its batch. `PdfAArchivalChecksTests` grows from 104 to
+    114 tests.
 - **The 6.1.13 bounds now reach the numbers inside streams.** `PdfASyntaxChecks` scans the decoded payload of
   every object stream: the byte scan skips everything behind a `stream` keyword, and the writer flattens an
   object stream into ordinary objects, so an integer outside the signed 32-bit range used to travel from a

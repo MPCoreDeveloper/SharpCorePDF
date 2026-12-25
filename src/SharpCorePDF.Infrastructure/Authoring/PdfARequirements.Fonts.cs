@@ -186,12 +186,18 @@ internal static partial class PdfARequirements
 
             if (string.Equals(cidSubtype, "CIDFontType2", StringComparison.Ordinal))
             {
+                // Part 2's 6.2.11.3.2-1 asks an embedded CIDFontType2 for the entry; part 1 asks nothing of it,
+                // and its corpus carries a passing CIDFontType2 without one. Omission is the shape that differs:
+                // a stated value must be /Identity or a stream in both parts.
                 var map = cidFont.Get("CIDToGIDMap");
 
                 if (map is null)
                 {
-                    unsatisfied.Add(
-                        $"the CIDFontType2 descendant of '{name}' omits /CIDToGIDMap, which {profileName} requires to be /Identity or a stream.");
+                    if (profile != PdfAProfile.PdfA1B && HasFontProgram(reader, cidFont))
+                    {
+                        unsatisfied.Add(
+                            $"the embedded CIDFontType2 descendant of '{name}' omits /CIDToGIDMap, which {profileName} requires to be /Identity or a stream.");
+                    }
                 }
                 else if (reader.Resolve(map) is PdfName mapName
                     ? !string.Equals(mapName.Value, "Identity", StringComparison.Ordinal)
@@ -203,6 +209,16 @@ internal static partial class PdfARequirements
             }
         }
     }
+
+    /// <summary>Determines whether a CID font carries an embedded program.</summary>
+    /// <param name="reader">The source document.</param>
+    /// <param name="cidFont">The descendant CIDFont dictionary.</param>
+    /// <returns><see langword="true"/> when its descriptor names a program.</returns>
+    private static bool HasFontProgram(PdfFileReader reader, PdfDictionary cidFont) =>
+        reader.ResolveDictionary(cidFont.Get("FontDescriptor")) is { } descriptor
+        && (descriptor.Get("FontFile") is not null
+            || descriptor.Get("FontFile2") is not null
+            || descriptor.Get("FontFile3") is not null);
 
     private static void CheckSimpleFontMetrics(
         PdfFileReader reader,

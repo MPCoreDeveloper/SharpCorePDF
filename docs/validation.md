@@ -240,20 +240,65 @@ over-refusals (1b 10, 2b 7, 2u 1, 4 14); the three introduced by this slice — 
 unreferenced object, a PDF/A-1b q/Q nesting check where part 1 has no such limit, and a TrueType cmap check that
 did not accept MacRoman — were corrected, with targeted re-checks leaving the false-success count unchanged.
 
-`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 148, the
-figure above: the run fails when the count of false successes rises above it. Lower it in the change that lowers
-the count.
+`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 139, the
+figure measured below: the run fails when the count of false successes rises above it. Lower it in the change
+that lowers the count.
 
-**After the stream-payload slice** (2026-12-25, in the tree and not yet measured): the 6.1.13 bounds now also
-read what no scan of a file's bytes can see. `PdfASyntaxChecks` scans the decoded payload of every object stream
-— the byte scan skips anything behind a `stream` keyword, and the writer flattens an object stream into ordinary
-objects, so a number outside the bounds used to reach the result unchecked — and `PdfAContentChecks` bounds the
-numbers of every content stream it already walks, page, form, appearance and Type 3 procedure alike. Three tests
-pin it (`Refuses_a_content_stream_that_states_a_number_outside_the_bounds`,
-`Refuses_a_number_outside_the_bounds_inside_an_object_stream` and the control
-`Converts_a_page_inside_an_object_stream_whose_numbers_are_inside_the_bounds`). **The ratchet is deliberately
-still 148**: the number in this page is a measurement, and this slice has not been measured. The first weekly run
-after the merge reports the new count, and the ratchet is lowered in the change that records it.
+**Measured again on 2026-12-25** — veraPDF 1.30.4, the pinned corpus (`bb75f4f`), all five profiles, 2,074 files,
+on a workstation. Two slices landed before it: the 6.1.13 bounds now read what no scan of a file's bytes can see
+(the decoded payload of every object stream, and the numbers of every content stream), and the preflight was
+recut to what the reference validator actually tests.
+
+| Profile | False successes | Over-refusals |
+| --- | ---: | ---: |
+| PDF/A-1b | 23 (was 23) | 4 (was 10) |
+| PDF/A-2b | 47 (was 52) | 3 (was 7) |
+| PDF/A-2u | 8 (was 8) | 0 (was 1) |
+| PDF/A-3b | 0 (was 0) | 0 (was 0) |
+| PDF/A-4 | 61 (was 65) | 11 (was 14) |
+| **all five** | **139 (was 148)** | **18 (was 32)** |
+
+No fault, crash or timeout. The ratchet above is this measurement.
+
+The over-refusals that went were clauses the preflight read more strictly than the profile states, each checked
+against the rule text in `veraPDF-validation-profiles` and against the corpus file that passes:
+
+* **Part 1 states no appearance requirement.** ISO 19005-1 6.5.3 asks what a stated appearance looks like; only
+  part 2's 6.3.3-1 requires one on every annotation that draws.
+* **The appearance requirement has its own exceptions** (6.3.3-1): a zero-size rectangle (the corpus carries it
+  on a signature widget), a Popup, a Link, and — part 4 — a Projection.
+* **Part 1's implementation limits differ** (6.1.12): reals within ±32767 (not ±3.403 × 10^38), strings 65535
+  bytes (not 32767), and no floor on a non-zero real.
+* **An alpha is opaque to within one part in a million** (part 1's 6.4-5/-6 test `|CA − 1| < 1e-6`), so a graphics
+  state that states 0.9999999 is not a faded one.
+* **`/CIDToGIDMap` may be omitted by a part 1 CIDFontType2** — part 2's 6.2.11.3.2-1 asks an *embedded*
+  CIDFontType2 for it; part 1 does not.
+* **A form XObject with `/Subtype2 /PS` is a part 2 matter** (6.2.9.1-1); part 1's corpus carries it as passing.
+* **`/Subtype /PS` is the PostScript XObject the rules name**, in both parts; a form with `Subtype2` was the
+  shape that used to be refused for part 1 too.
+* **Device-space defaults are inherited**: an image or form with no `/Resources` of its own is painted under the
+  page's, so a `/DefaultCMYK` in the page's resources makes DeviceCMYK legal where the analysis used to lose it.
+
+The false successes that went are six rules the preflight did not test: a rewritten document that carries a
+**digital signature** cannot conform to part 2's 6.4.3-1 (the digest covers the whole file and a rewrite changes
+those bytes), an **action type no part lists** (the rule is a whitelist; the corpus carries `/NOP`), an
+**additional-actions dictionary** on the catalog or the page (6.5.2-1/-2, whatever it holds), an **appearance
+dictionary with a `/D` or `/R`** entry (6.3.3-2), a **button whose normal appearance is a single stream**
+(6.3.3-3), and the 6.1.13 bounds of the **object streams and content streams** above.
+
+What is left, by clause, is the same list the section above gives: fonts (6.2.11.5-1 glyph widths, 6.2.11.8-1
+`.notdef`, 6.2.11.4.1-2 glyph coverage, 6.2.11.4.2-2 `CIDSet`, 6.2.11.6-2 TrueType encoding, and every part's
+**6.2.11.7.2 Level U Unicode-map rule**, which is all eight of PDF/A-2u's remaining false successes), the JPEG 2000
+box rules (6.2.8.3), the XMP extension-schema rules (6.6.2.3), colour used inside Type 3 glyph procedures
+(6.2.4.3-3), the output-intent profile checks (6.2.3-1), overprint mode (6.2.4.2-2), rendering-intent values
+(6.2.6-1), the CID limit (6.1.13-10), and the font-program tables those need. Of the 18 over-refusals that remain,
+two shapes account for most: a document that already conforms but cannot be rewritten into a conforming file (a
+signed part 2 document whose digest covers the whole file, and an object no reference reaches that states an odd
+hexadecimal string), and a resource the analysis reads although the page's content never paints it (an unpainted
+form holding an undefined operator, or one painting in DeviceCMYK). An attempt at reachability — checking only
+the XObjects a `Do` operator names — fixed five of the second shape and turned three `-fail-` files into false
+successes (`/Subtype2 /PS` and `/CIDToGIDMap` among them), so it was reverted: the analysis stays on the
+conservative side, because a false success is the defect class that matters.
 
 ## How the checks were calibrated
 

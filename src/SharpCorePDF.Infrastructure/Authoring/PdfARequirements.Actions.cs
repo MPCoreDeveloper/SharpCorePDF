@@ -49,6 +49,11 @@ internal static partial class PdfARequirements
                 unsatisfied.Add(
                     $"{where} carries the named action '{action.GetName("N") ?? "(none)"}', which {PdfAProfileRules.Name(profile)} forbids: only NextPage, PrevPage, FirstPage and LastPage are allowed.");
             }
+            else if (kind is not null && !PermitsAction(profile, kind))
+            {
+                unsatisfied.Add(
+                    $"{where} carries an action of type '{kind}', which {PdfAProfileRules.Name(profile)} does not permit.");
+            }
 
             switch (reader.Resolve(action.Get("Next")))
             {

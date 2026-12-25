@@ -69,13 +69,14 @@ internal static partial class PdfARequirements
 
         if (annotation.Get("AP") is null)
         {
-            // A link or a popup may be carried without an appearance; every other annotation without
-            // one is content a viewer would have to invent.
-            if (!string.Equals(subtype, "Popup", StringComparison.Ordinal)
-                && !string.Equals(subtype, "Link", StringComparison.Ordinal))
+            // Parts 2, 3 and 4 require an appearance on every annotation that draws (6.3.3-1); the clause
+            // exempts a Popup, a Link and a rectangle with no width or height, and part 4 adds Projection.
+            // Part 1 states no such requirement at all, so a 1b document is not refused for an appearance it
+            // never carried.
+            if (PdfAAnnotationRules.RequiresAppearance(profile)
+                && !PdfAAnnotationRules.IsExemptFromAppearance(reader, annotation, profile))
             {
-                unsatisfied.Add(
-                    $"{description} has no appearance stream, which {PdfAProfileRules.Name(profile)} requires.");
+                unsatisfied.Add($"{description} has no appearance stream, which {profileName} requires.");
             }
 
             return;
@@ -83,6 +84,26 @@ internal static partial class PdfARequirements
 
         if (reader.ResolveDictionary(annotation.Get("AP")) is { } appearances)
         {
+            // 6.3.3-2, and part 1's 6.5.3-4: the appearance dictionary holds the normal appearance only. A /D or
+            // /R appearance is a second drawing of the annotation that the profile does not allow.
+            foreach (var key in appearances.Entries
+                .Select(entry => entry.Key)
+                .Where(key => !string.Equals(key, "N", StringComparison.Ordinal)))
+            {
+                unsatisfied.Add(
+                    $"the appearance dictionary of {description} holds an entry '{key}' other than /N, which {profileName} forbids.");
+            }
+
+            // 6.3.3-3, and part 1's 6.5.3-5: a button states one appearance per state, so its normal appearance
+            // is a dictionary; a single stream leaves the states undefined.
+            if (PdfAAnnotationRules.IsWidget(annotation)
+                && string.Equals(annotation.GetName("FT"), "Btn", StringComparison.Ordinal)
+                && reader.Resolve(appearances.Get("N")) is PdfStream)
+            {
+                unsatisfied.Add(
+                    $"{description} is a button whose normal appearance is a single stream, where {profileName} requires one appearance per state.");
+            }
+
             CheckStreams(
                 reader,
                 appearances.Get("N"),
