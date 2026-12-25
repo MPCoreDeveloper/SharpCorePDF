@@ -144,10 +144,13 @@ internal sealed class PdfAColorSpaceChecks
             return;
         }
 
-        if (names.Items.Count > 32)
+        // Part 1's 6.1.12-9 fixes the limit at eight colorants; part 2's 6.1.13-9 at thirty-two.
+        var limit = profile == PdfAProfile.PdfA1B ? 8 : 32;
+
+        if (names.Items.Count > limit)
         {
             unsatisfied.Add(
-                $"{where} states a DeviceN colour space with {names.Items.Count} colorants; ISO 19005 allows at most 32.");
+                $"{where} states a DeviceN colour space with {names.Items.Count} colorants; {PdfAProfileRules.Name(profile)} allows at most {limit}.");
         }
 
         var colorants = array.Items.Count > 4

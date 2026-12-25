@@ -565,6 +565,52 @@ public sealed class PdfAArchivalChecksTests
         Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains("at most 32", StringComparison.Ordinal));
     }
 
+    /// <summary>Part 1 fixes the DeviceN colorant limit at eight, where part 2 allows thirty-two (6.1.12-9).</summary>
+    [Fact]
+    public async Task Refuses_a_part_one_devicen_space_with_more_than_eight_colorants()
+    {
+        var names = string.Join(" ", Enumerable.Range(1, 9).Select(index => $"/Spot{index}"));
+        var source = Plain(
+            "/CS0 cs 0 scn",
+            pageExtra: $"/Resources << /ColorSpace << /CS0 [/DeviceN [{names}] /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>] >> >>");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA1B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(result.UnsatisfiedRequirements, requirement => requirement.Contains("at most 8", StringComparison.Ordinal));
+    }
+
+    /// <summary>Part 1 requires an appearance on a form field's widget (6.9-2), where other annotations need none.</summary>
+    [Fact]
+    public async Task Refuses_a_part_one_widget_that_states_no_appearance()
+    {
+        var source = Annotated(
+            "/Subtype /Widget /FT /Tx /T (field) /Rect [10 10 50 50] /F 4",
+            catalogExtra: "/AcroForm << /Fields [5 0 R] >>",
+            appearanceDictionary: null);
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA1B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("appearance stream", StringComparison.Ordinal));
+    }
+
+    /// <summary>An inline image states a filter from ISO 32000-1's table; LZW is not one of them (6.1.10-1).</summary>
+    [Fact]
+    public async Task Refuses_an_inline_image_whose_filter_is_lzw()
+    {
+        var source = Plain("q 10 0 0 10 0 0 cm BI /W 1 /H 1 /BPC 8 /CS /G /F /LZWDecode ID \u0001 EI Q");
+
+        var (result, _) = await ConvertAsync(source, PdfAProfile.PdfA2B);
+
+        Assert.False(result.IsWritten);
+        Assert.Contains(
+            result.UnsatisfiedRequirements,
+            requirement => requirement.Contains("inline image", StringComparison.Ordinal));
+    }
+
     /// <summary>A simple font's width array must cover FirstChar..LastChar exactly.</summary>
     [Fact]
     public async Task Refuses_a_simple_font_with_a_widths_array_of_the_wrong_length()

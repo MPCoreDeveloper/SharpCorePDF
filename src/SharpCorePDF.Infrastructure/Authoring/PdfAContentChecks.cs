@@ -352,7 +352,33 @@ internal static class PdfAContentChecks
             unsatisfied.Add(
                 $"the image mask of {where} states /BitsPerComponent {maskBits}, which {profileName} requires to be 1.");
         }
+
+        // 6.1.10-1: the filter of an inline image comes from a closed list — the six encodings ISO 32000-1
+        // Table 6 names, under their long or their abbreviated name. LZW, Crypt, JPX and JBIG2 are outside it.
+        foreach (var filter in InlineFiltersOf(image.Get("F") ?? image.Get("Filter"))
+            .Where(filter => !InlineFilters.Contains(filter)))
+        {
+            unsatisfied.Add(
+                $"an inline image of {where} states the filter '{filter}', which {profileName} does not permit in an inline image.");
+        }
     }
+
+    /// <summary>The filters an inline image may name: ISO 32000-1 Table 6, long and abbreviated.</summary>
+    private static readonly HashSet<string> InlineFilters = new(StringComparer.Ordinal)
+    {
+        "ASCIIHexDecode", "ASCII85Decode", "FlateDecode", "RunLengthDecode", "CCITTFaxDecode", "DCTDecode",
+        "AHx", "A85", "Fl", "RL", "CCF", "DCT",
+    };
+
+    /// <summary>Reads the filter names of an inline image, which may be one name or an array of them.</summary>
+    /// <param name="value">The <c>/F</c> or <c>/Filter</c> entry, or <see langword="null"/>.</param>
+    /// <returns>The names, in the order the dictionary states them.</returns>
+    private static IEnumerable<string> InlineFiltersOf(PdfObject? value) => value switch
+    {
+        PdfName name => [name.Value],
+        PdfArray array => array.Items.OfType<PdfName>().Select(item => item.Value),
+        _ => [],
+    };
 
     private static void CheckType3GlyphProcedures(
         PdfFileReader reader,

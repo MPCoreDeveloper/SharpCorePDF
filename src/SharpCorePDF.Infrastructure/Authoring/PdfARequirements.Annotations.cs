@@ -69,12 +69,15 @@ internal static partial class PdfARequirements
 
         if (annotation.Get("AP") is null)
         {
-            // Parts 2, 3 and 4 require an appearance on every annotation that draws (6.3.3-1); the clause
-            // exempts a Popup, a Link and a rectangle with no width or height, and part 4 adds Projection.
-            // Part 1 states no such requirement at all, so a 1b document is not refused for an appearance it
-            // never carried.
-            if (PdfAAnnotationRules.RequiresAppearance(profile)
-                && !PdfAAnnotationRules.IsExemptFromAppearance(reader, annotation, profile))
+            // What requires an appearance, and what exempts a descriptor from it, is the parts' difference here.
+            // Parts 2 to 4 require one on every annotation that draws (6.3.3-1) with the clause's own
+            // exceptions; part 1 requires one on a form field's widget (6.9-2) and on nothing else — its 6.5.3
+            // asks what a stated appearance must look like, not that one is stated.
+            var required = profile == PdfAProfile.PdfA1B
+                ? PdfAAnnotationRules.IsWidget(annotation)
+                : !PdfAAnnotationRules.IsExemptFromAppearance(reader, annotation, profile);
+
+            if (required)
             {
                 unsatisfied.Add($"{description} has no appearance stream, which {profileName} requires.");
             }

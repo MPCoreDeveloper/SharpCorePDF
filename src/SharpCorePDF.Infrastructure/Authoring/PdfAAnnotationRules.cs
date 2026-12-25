@@ -98,16 +98,6 @@ internal static class PdfAAnnotationRules
     public static bool IsWidget(PdfDictionary annotation) =>
         string.Equals(annotation.GetName("Subtype"), "Widget", StringComparison.Ordinal);
 
-    /// <summary>Determines whether a profile requires an annotation that draws to carry an appearance stream.</summary>
-    /// <param name="profile">The profile.</param>
-    /// <returns><see langword="true"/> for parts 2, 3 and 4, whose clause 6.3.3-1 states it.</returns>
-    /// <remarks>
-    /// Part 1 states no such requirement: ISO 19005-1 6.5.3 asks what a stated appearance must look like
-    /// (6.5.3-4, -6), not that one is stated at all. Refusing a part 1 document for the appearance it never
-    /// carried was a refusal of documents that conform.
-    /// </remarks>
-    public static bool RequiresAppearance(PdfAProfile profile) => profile != PdfAProfile.PdfA1B;
-
     /// <summary>Determines whether an annotation is one the appearance requirement exempts by its own descriptor.</summary>
     /// <param name="reader">The source document, to resolve the rectangle.</param>
     /// <param name="annotation">The annotation dictionary.</param>

@@ -240,7 +240,7 @@ over-refusals (1b 10, 2b 7, 2u 1, 4 14); the three introduced by this slice — 
 unreferenced object, a PDF/A-1b q/Q nesting check where part 1 has no such limit, and a TrueType cmap check that
 did not accept MacRoman — were corrected, with targeted re-checks leaving the false-success count unchanged.
 
-`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 139, the
+`robustness.yml` repeats the full measurement weekly. Its `--max-false-success` is the ratchet, set to 128, the
 figure measured below: the run fails when the count of false successes rises above it. Lower it in the change
 that lowers the count.
 
@@ -251,14 +251,18 @@ recut to what the reference validator actually tests.
 
 | Profile | False successes | Over-refusals |
 | --- | ---: | ---: |
-| PDF/A-1b | 23 (was 23) | 4 (was 10) |
-| PDF/A-2b | 47 (was 52) | 3 (was 7) |
+| PDF/A-1b | 18 (was 23) | 4 (was 10) |
+| PDF/A-2b | 45 (was 52) | 3 (was 7) |
 | PDF/A-2u | 8 (was 8) | 0 (was 1) |
 | PDF/A-3b | 0 (was 0) | 0 (was 0) |
-| PDF/A-4 | 61 (was 65) | 11 (was 14) |
-| **all five** | **139 (was 148)** | **18 (was 32)** |
+| PDF/A-4 | 57 (was 65) | 11 (was 14) |
+| **all five** | **128 (was 148)** | **18 (was 32)** |
 
-No fault, crash or timeout. The ratchet above is this measurement.
+No fault, crash or timeout. The ratchet above is this measurement. (The first pass of this slice measured 139;
+three rules driven by the per-part differences below took it to 128 — a part 1 **widget** must carry an
+appearance (6.9-2) even though no other part 1 annotation must, part 1 fixes the **DeviceN** colorant limit at
+eight where part 2 allows thirty-two (6.1.12-9 against 6.1.13-9), and an **inline image** states a filter from
+ISO 32000-1's table — LZW, Crypt, JPX and JBIG2 are outside it (6.1.10-1).)
 
 The over-refusals that went were clauses the preflight read more strictly than the profile states, each checked
 against the rule text in `veraPDF-validation-profiles` and against the corpus file that passes:

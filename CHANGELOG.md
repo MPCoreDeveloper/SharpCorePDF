@@ -30,9 +30,14 @@ version that was published on 2026-12-11.
 
 - **The PDF/A preflight refuses what the reference validator refuses, and stops refusing documents that
   conform.** Measured with veraPDF 1.30.4 over the pinned corpus (`bb75f4f`, 2,074 files, five profiles) on
-  2026-12-25: false successes 148 → **139** (1b 23, 2b 47, 2u 8, 3b 0, 4 61) and over-refusals 32 → **18**
+  2026-12-25: false successes 148 → **128** (1b 18, 2b 45, 2u 8, 3b 0, 4 57) and over-refusals 32 → **18**
   (1b 4, 2b 3, 2u 0, 3b 0, 4 11), with no fault, crash or timeout. The `--max-false-success` ratchet in
-  `robustness.yml` is 139; `docs/validation.md` records the table and the list of clauses that remain.
+  `robustness.yml` is 128; `docs/validation.md` records the table and the list of clauses that remain.
+  - **Three per-part differences** took the count from 139 to 128: a part 1 **widget** must carry an appearance
+    (6.9-2) even though no other part 1 annotation must (part 2's 6.3.3-1 covers them, with its own
+    exceptions); part 1 fixes the **DeviceN** colorant limit at eight where part 2 allows thirty-two (6.1.12-9
+    against 6.1.13-9); and an **inline image** states a filter from ISO 32000-1 Table 6 — LZW, Crypt, JPX and
+    JBIG2 are outside the list (6.1.10-1).
   - **Refusals added**, six rules the analysis did not test: a document that carries a **digital signature**
     (ISO 19005-2 6.4.3-1 requires the digest to cover the whole file, and a rewrite changes those bytes); an
     **action type the part does not list** (the rule is a whitelist — the corpus carries `/NOP`); an
@@ -49,7 +54,7 @@ version that was published on 2026-12-11.
   - `docs/tools/validate-preflight-corpus.py` grows `--judge-batch` (one veraPDF process per 25 files) and
     `--match` (a path filter), which is what makes the 2,074-file measurement take minutes instead of hours; the
     verdict of a file does not depend on what else is in its batch. `PdfAArchivalChecksTests` grows from 104 to
-    114 tests.
+    117 tests.
 - **The 6.1.13 bounds now reach the numbers inside streams.** `PdfASyntaxChecks` scans the decoded payload of
   every object stream: the byte scan skips everything behind a `stream` keyword, and the writer flattens an
   object stream into ordinary objects, so an integer outside the signed 32-bit range used to travel from a
